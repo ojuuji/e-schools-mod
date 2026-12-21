@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         e-schools.by mod
 // @namespace    https://github.com/ojuuji/e-schools-mod
-// @version      0.3.8
+// @version      0.3.9
 // @description  Fits diary to the viewport and adds quarter marks tab.
 // @author       Mikalai Ananenka
 // @downloadURL  https://esm.ojuuji.com/e-schools-mod.user.js
@@ -112,6 +112,7 @@
   const DAY_CARD_ATTR = 'data-esm-day-card';
   const SUMMARY_CONTENT_ATTR = 'data-esm-summary-content';
   const DAY_GRID_ATTR = 'data-esm-day-grid';
+  const TEACHER_MESSAGES_ATTR = 'data-esm-teacher-messages';
   const QUARTER_TAB_ATTR = 'data-esm-quarter-tab';
   const QUARTER_ACTIVE_ATTR = 'data-esm-quarter-active';
   const QUARTER_HIDE_ATTR = 'data-esm-quarter-hidden';
@@ -502,9 +503,24 @@
     .MuiCard-root:has(> [${DAY_GRID_ATTR}]) { margin-top: 0 !important; margin-bottom: 0 !important; }
     [${DAY_GRID_ATTR}] { margin-top: 0 !important; row-gap: calc(6px + var(--esm-fit-pad) * 0.5) !important; column-gap: 8px !important; }
     [${DAY_GRID_ATTR}] > * { padding-top: 0 !important; }
+    [${DAY_GRID_ATTR}] > .MuiBox-root:has(> svg) { display: none !important; }
     [${SUMMARY_CONTENT_ATTR}] { padding: calc(2px + var(--esm-fit-pad) * 0.25) 4px !important; gap: 4px !important; }
     [${DAY_CARD_ATTR}] { margin: calc(2px + var(--esm-fit-pad) * 0.25) 0 !important; }
     [${DAY_CARD_ATTR}] .MuiCardContent-root { padding: calc(2px + var(--esm-fit-pad) * 0.25) 4px !important; }
+    [${DAY_GRID_ATTR}] > * { align-self: stretch !important; }
+    [${DAY_GRID_ATTR}] > * > .MuiCard-root { height: 100% !important; }
+    [${DAY_CARD_ATTR}]:has(> .MuiCardContent-root > [${TEACHER_MESSAGES_ATTR}]) {
+      display: flex !important;
+      flex-direction: column !important;
+      height: 100% !important;
+    }
+    [${DAY_CARD_ATTR}] > .MuiCardContent-root:has(> [${TEACHER_MESSAGES_ATTR}]) {
+      flex: 1 1 auto !important;
+      display: flex !important;
+      flex-direction: column !important;
+      min-height: 0 !important;
+    }
+    [${TEACHER_MESSAGES_ATTR}] { margin-top: auto !important; }
     [${DAY_CARD_ATTR}] .MuiTableContainer-root { margin: 0 !important; overflow: visible !important; }
     [${DAY_CARD_ATTR}] .MuiTableCell-root,
     [${DAY_CARD_ATTR}] .MuiTableCell-root div {
@@ -763,6 +779,47 @@
         tableCard.setAttribute(DAY_CARD_ATTR, '');
       }
     }
+  }
+
+  function moveTeacherMessages() {
+    const clones = [...document.querySelectorAll(`[${TEACHER_MESSAGES_ATTR}]`)];
+    const heading = [...document.querySelectorAll('.MuiTypography-root')].find(
+      (el) =>
+        !el.closest(`[${TEACHER_MESSAGES_ATTR}]`) &&
+        el.textContent.trim() === 'Сообщения классного руководителя',
+    );
+    const root = heading && heading.parentElement;
+    if (!root) {
+      clones.forEach((el) => el.remove());
+      return;
+    }
+    const satHeader = [...document.querySelectorAll('th[colspan]')].find((th) =>
+      th.textContent.trim().startsWith('Суббота'),
+    );
+    const satTable = satHeader
+      ? satHeader.closest('.MuiTableContainer-root') || satHeader.closest('table')
+      : null;
+    const dest = satTable && satTable.parentNode;
+    if (!dest) {
+      clones.forEach((el) => el.remove());
+      return;
+    }
+    let clone = clones[0];
+    clones.slice(1).forEach((el) => el.remove());
+    if (!clone) {
+      clone = root.cloneNode(true);
+      clone.setAttribute(TEACHER_MESSAGES_ATTR, '');
+    }
+    clone.removeAttribute(HIDE_ATTR);
+    if (clone.__esmHtml !== root.innerHTML) {
+      clone.innerHTML = root.innerHTML;
+      clone.__esmHtml = root.innerHTML;
+    }
+    if (clone.className !== root.className) clone.className = root.className;
+    if (clone.parentNode !== dest || clone !== dest.lastElementChild) {
+      dest.appendChild(clone);
+    }
+    root.setAttribute(HIDE_ATTR, '');
   }
 
   // ---------- quarter marks tab ----------
@@ -1164,6 +1221,7 @@
     updateStudentHeader();
     updateDayRows();
     markDayTables();
+    moveTeacherMessages();
     updateWeekLabel();
     markSummaryCard();
     markFinalMarksCard();
