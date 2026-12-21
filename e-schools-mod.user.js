@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         e-schools.by mod
 // @namespace    https://github.com/ojuuji/e-schools-mod
-// @version      0.3.1
+// @version      0.3.2
 // @description  Fits diary to the viewport and adds quarter marks tab.
 // @author       Mikalai Ananenka
 // @downloadURL  https://esm.ojuuji.com/e-schools-mod.user.js
@@ -383,12 +383,16 @@
     header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root {
       margin-top: 4px !important;
     }
+    header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root > .MuiBox-root {
+      padding-left: 0 !important;
+      padding-right: 0 !important;
+    }
     header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root .MuiButton-root {
       padding: 8px 20px !important;
       min-height: 0 !important;
       height: auto !important;
     }
-    header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root .MuiButton-root.MuiButton-sizeSquare {
+    .MuiButton-root.MuiButton-sizeSquare {
       width: 38px !important;
       height: 38px !important;
       min-width: 38px !important;
@@ -600,6 +604,32 @@
       width: 38px !important;
       min-width: 0 !important;
       text-align: center;
+    }
+    @media (max-width: 899.95px) {
+      [${DAY_CARD_ATTR}] th#subject,
+      [${DAY_CARD_ATTR}] td[id$="_subject"] {
+        width: auto !important;
+      }
+      [${DAY_CARD_ATTR}] th#mark,
+      [${DAY_CARD_ATTR}] td[id$="_mark"] {
+        width: 1% !important;
+        white-space: nowrap;
+      }
+      [${DAY_CARD_ATTR}] td[id$="_subject"] > div {
+        position: relative !important;
+      }
+      [${DAY_CARD_ATTR}] td[id$="_subject"]:has(> div > .MuiTypography-bodySm:not(:empty)) > div > .MuiBox-root > .MuiBox-root:first-child {
+        padding-right: 46px !important;
+      }
+      [${DAY_CARD_ATTR}] td[id$="_subject"] > div > .MuiTypography-bodySm {
+        position: absolute;
+        top: 0;
+        right: 0;
+        margin: 0 !important;
+        line-height: 1.3 !important;
+        font-size: 15px !important;
+        white-space: nowrap;
+      }
     }
     `;
     return style;
