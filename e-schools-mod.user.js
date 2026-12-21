@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         e-schools.by mod
 // @namespace    https://github.com/ojuuji/e-schools-mod
-// @version      0.3.4
+// @version      0.3.6
 // @description  Fits diary to the viewport and adds quarter marks tab.
 // @author       Mikalai Ananenka
 // @downloadURL  https://esm.ojuuji.com/e-schools-mod.user.js
@@ -94,19 +94,7 @@
         noteApiUrl(url);
         const headers = (init && init.headers) || (input && input.headers);
         if (headers) {
-          const getHeader = (name) => {
-            if (typeof headers.get === 'function') return headers.get(name);
-            if (Array.isArray(headers)) {
-              const pair = headers.find(([k]) => String(k).toLowerCase() === name);
-              return pair ? pair[1] : null;
-            }
-            if (typeof headers === 'object') {
-              const key = Object.keys(headers).find((k) => k.toLowerCase() === name);
-              return key ? headers[key] : null;
-            }
-            return null;
-          };
-          const auth = getHeader('authorization');
+          const auth = new Headers(headers).get('authorization');
           if (auth) noteAuth(auth);
         }
       } catch {}
@@ -130,13 +118,17 @@
   const QUARTER_PANEL_ATTR = 'data-esm-quarter-panel';
   const QUARTER_SELECTOR_ATTR = 'data-esm-quarter-selector';
   const QUARTER_OPTION_ATTR = 'data-esm-quarter-option';
+  const QUARTER_SELECT_ATTR = 'data-esm-quarter-select';
   const QUARTER_OPTION_ACTIVE_ATTR = 'data-esm-quarter-option-active';
   const TAB_GROUP_ATTR = 'data-esm-tab-group';
   const TABS_SELECT_ATTR = 'data-esm-tabs-select';
+  const TAB_CURRENT = 'Текущие уроки';
+  const TAB_FINAL = 'Итоговые отметки';
+  const TAB_QUARTER = 'Отметки в четверти';
   const TABS_SELECT_OPTIONS = [
-    ['current', 'Текущие уроки'],
-    ['final', 'Итоговые отметки'],
-    ['quarter', 'Отметки в четверти'],
+    ['current', TAB_CURRENT],
+    ['final', TAB_FINAL],
+    ['quarter', TAB_QUARTER],
   ];
   const STUDENT_HEADER_PREFIX = 'Электронный дневник обучающегося';
   const STUDENT_CLASS_RE = /^Электронный дневник обучающегося\s+(.+?)\s+класса/;
@@ -160,6 +152,10 @@
 
   function getQuarterId(q) {
     return q.uuid || q.title;
+  }
+
+  function getQuarterLabel(q) {
+    return q ? QUARTER_LABELS[q.title] || q.title : '';
   }
 
   function getSelectedQuarter() {
@@ -210,15 +206,17 @@
     if (api.classUuid) return api.classUuid;
     const now = new Date();
     const pad = (n) => String(n).padStart(2, '0');
-    const dateStr = `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()}`;
-    const iso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const dd = pad(now.getDate());
+    const mm = pad(now.getMonth() + 1);
+    const yyyy = now.getFullYear();
+    const dateStr = `${dd}.${mm}.${yyyy}`;
     const data = await apiGet(
       `/api/v1/education/diary/schools/${api.school}/students/${api.student}/classes`,
       { method: 'POST', body: JSON.stringify({ from: dateStr, to: dateStr }) },
     );
-    const fromDate = data && data.classes_by_date && data.classes_by_date[iso];
-    const fromList = data && Array.isArray(data.classes) ? data.classes : [];
-    const uuid = (fromDate && fromDate[0]) || (fromList[0] && fromList[0].uuid);
+    const uuid =
+      data?.classes_by_date?.[`${yyyy}-${mm}-${dd}`]?.[0] ||
+      data?.classes?.[0]?.uuid;
     if (!uuid) throw new Error('не удалось определить класс');
     api.classUuid = uuid;
     return uuid;
@@ -352,47 +350,31 @@
 
   function createStyle() {
     const style = document.createElement('style');
+    const card = `:is([${WEEK_CARD_ATTR}], [${FINAL_CARD_ATTR}])`;
     style.textContent = `
     [${HIDE_ATTR}],
-    [${QUARTER_HIDE_ATTR}] { display: none !important; }
+    [${QUARTER_HIDE_ATTR}],
     [${WEEK_CARD_ATTR}] { display: none !important; }
 
     .MuiCard-root,
-    .MuiDrawer-paper {
-      border-radius: 5px !important;
-    }
-    header.MuiAppBar-root {
-      border-top-left-radius: 5px !important;
-      border-top-right-radius: 5px !important;
-      border-bottom-left-radius: 5px !important;
-      border-bottom-right-radius: 5px !important;
-    }
+    .MuiDrawer-paper,
+    header.MuiAppBar-root { border-radius: 5px !important; }
     header.MuiAppBar-root > .MuiBox-root {
       height: 52px !important;
       min-height: 0 !important;
       padding-top: 0 !important;
       padding-bottom: 0 !important;
     }
-    header.MuiAppBar-root .MuiStack-root {
-      height: 52px !important;
-      min-height: 0 !important;
-    }
-    header.MuiAppBar-root h3 {
-      font-size: 20px !important;
-      line-height: 1.2 !important;
-    }
-    div.MuiBox-root:has(> header.MuiAppBar-root) {
-      margin-top: 63px !important;
-    }
+    header.MuiAppBar-root .MuiStack-root { height: 52px !important; min-height: 0 !important; }
+    header.MuiAppBar-root h3 { font-size: 20px !important; line-height: 1.2 !important; }
+    div.MuiBox-root:has(> header.MuiAppBar-root) { margin-top: 63px !important; }
 
     header.MuiAppBar-root + .MuiContainer-root {
       padding-top: 4px !important;
       padding-bottom: 8px !important;
       padding-right: 4px !important;
     }
-    header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root {
-      margin-top: 4px !important;
-    }
+    header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root { margin-top: 4px !important; }
     header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root > .MuiBox-root {
       padding-left: 0 !important;
       padding-right: 0 !important;
@@ -418,24 +400,34 @@
       text-align: right;
     }
 
-    [${QUARTER_TAB_ATTR}] {
+    [${QUARTER_TAB_ATTR}],
+    [${TABS_SELECT_ATTR}] {
       box-sizing: border-box;
       font-family: inherit;
       font-size: 16px;
       font-weight: 400;
       line-height: 19.2px;
-      padding: 8px 20px;
       border-radius: 8px;
       border: 1px solid #B3CCEC;
       background: #fff;
       color: #252525;
       cursor: pointer;
+    }
+    [${QUARTER_TAB_ATTR}] {
+      padding: 8px 20px;
       white-space: nowrap;
       display: inline-flex;
       align-items: center;
       justify-content: center;
     }
-    [${QUARTER_TAB_ATTR}][${QUARTER_ACTIVE_ATTR}] {
+    [${TABS_SELECT_ATTR}] {
+      display: none;
+      padding: 8px 12px;
+      min-width: 0;
+      max-width: 100%;
+    }
+    [${QUARTER_TAB_ATTR}][${QUARTER_ACTIVE_ATTR}],
+    [${QUARTER_SELECTOR_ATTR}] button[${QUARTER_OPTION_ACTIVE_ATTR}] {
       background: #4982DD;
       border-color: #4982DD;
       color: #fff;
@@ -445,22 +437,17 @@
       color: #252525 !important;
       border: 1px solid #B3CCEC !important;
     }
-    header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root[${QUARTER_ACTIVE_ATTR}] .MuiButton-root .MuiTypography-root {
-      color: inherit !important;
-    }
-    header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root[${QUARTER_ACTIVE_ATTR}] [${WEEK_CONTROLS_ATTR}] {
-      display: none !important;
-    }
-    [${QUARTER_SELECTOR_ATTR}] {
-      display: none;
-    }
+    header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root[${QUARTER_ACTIVE_ATTR}] .MuiButton-root .MuiTypography-root { color: inherit !important; }
+    header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root[${QUARTER_ACTIVE_ATTR}] [${WEEK_CONTROLS_ATTR}] { display: none !important; }
+    [${QUARTER_SELECTOR_ATTR}] { display: none; }
     header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root[${QUARTER_ACTIVE_ATTR}] [${QUARTER_SELECTOR_ATTR}] {
       display: flex;
       align-items: center;
       gap: 6px;
       margin-left: auto;
     }
-    [${QUARTER_SELECTOR_ATTR}] button {
+    [${QUARTER_SELECTOR_ATTR}] button,
+    [${QUARTER_SELECTOR_ATTR}] select {
       box-sizing: border-box;
       font-family: inherit;
       font-size: 14px;
@@ -474,27 +461,7 @@
       cursor: pointer;
       white-space: nowrap;
     }
-    [${QUARTER_SELECTOR_ATTR}] button[${QUARTER_OPTION_ACTIVE_ATTR}] {
-      background: #4982DD;
-      border-color: #4982DD;
-      color: #fff;
-    }
-    [${TABS_SELECT_ATTR}] {
-      display: none;
-      box-sizing: border-box;
-      font-family: inherit;
-      font-size: 16px;
-      font-weight: 400;
-      line-height: 19.2px;
-      padding: 8px 12px;
-      border-radius: 8px;
-      border: 1px solid #B3CCEC;
-      background: #fff;
-      color: #252525;
-      cursor: pointer;
-      min-width: 0;
-      max-width: 100%;
-    }
+    [${QUARTER_SELECTOR_ATTR}] select { display: none; min-width: 0; max-width: 100%; }
 
     [${QUARTER_PANEL_ATTR}] {
       margin-top: 4px;
@@ -510,16 +477,8 @@
       line-height: 1.25;
       margin-bottom: 4px;
     }
-    [${QUARTER_PANEL_ATTR}] .esm-q-state {
-      padding: 8px 2px;
-      color: #5E5E5E;
-      font-size: 14px;
-    }
-    [${QUARTER_PANEL_ATTR}] table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 15px;
-    }
+    [${QUARTER_PANEL_ATTR}] .esm-q-state { padding: 8px 2px; color: #5E5E5E; font-size: 14px; }
+    [${QUARTER_PANEL_ATTR}] table { width: 100%; border-collapse: collapse; font-size: 15px; }
     [${QUARTER_PANEL_ATTR}] th,
     [${QUARTER_PANEL_ATTR}] td {
       padding: 4px 6px;
@@ -528,53 +487,20 @@
       vertical-align: top;
       line-height: 1.3;
     }
-    [${QUARTER_PANEL_ATTR}] th {
-      font-size: 13px;
-      font-weight: 600;
-      color: #5E5E5E;
-    }
+    [${QUARTER_PANEL_ATTR}] th { font-size: 13px; font-weight: 600; color: #5E5E5E; }
     [${QUARTER_PANEL_ATTR}] th.esm-q-num,
-    [${QUARTER_PANEL_ATTR}] td.esm-q-num {
-      width: 32px;
-      text-align: center;
-    }
+    [${QUARTER_PANEL_ATTR}] td.esm-q-num { width: 32px; text-align: center; }
     [${QUARTER_PANEL_ATTR}] th.esm-q-avg,
-    [${QUARTER_PANEL_ATTR}] td.esm-q-avg {
-      width: 110px;
-      text-align: center;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    [${QUARTER_PANEL_ATTR}] tr.esm-q-total td {
-      border-bottom: none;
-      font-weight: 600;
-    }
+    [${QUARTER_PANEL_ATTR}] td.esm-q-avg { width: 110px; text-align: center; font-weight: 600; white-space: nowrap; }
+    [${QUARTER_PANEL_ATTR}] tr.esm-q-total td { border-bottom: none; font-weight: 600; }
 
-    .MuiCard-root:has(> [${DAY_GRID_ATTR}]) {
-      margin-top: 0 !important;
-      margin-bottom: 0 !important;
-    }
-    [${DAY_GRID_ATTR}] {
-      margin-top: 0 !important;
-      row-gap: 6px !important;
-      column-gap: 8px !important;
-    }
-    [${DAY_GRID_ATTR}] > * {
-      padding-top: 0 !important;
-    }
-    [${SUMMARY_CONTENT_ATTR}] {
-      padding: 2px 4px !important;
-      gap: 4px !important;
-    }
-    [${DAY_CARD_ATTR}] {
-      margin: 2px 0 !important;
-    }
-    [${DAY_CARD_ATTR}] .MuiCardContent-root {
-      padding: 2px 4px !important;
-    }
-    [${DAY_CARD_ATTR}] .MuiTableContainer-root {
-      margin: 0 !important;
-    }
+    .MuiCard-root:has(> [${DAY_GRID_ATTR}]) { margin-top: 0 !important; margin-bottom: 0 !important; }
+    [${DAY_GRID_ATTR}] { margin-top: 0 !important; row-gap: 6px !important; column-gap: 8px !important; }
+    [${DAY_GRID_ATTR}] > * { padding-top: 0 !important; }
+    [${SUMMARY_CONTENT_ATTR}] { padding: 2px 4px !important; gap: 4px !important; }
+    [${DAY_CARD_ATTR}] { margin: 2px 0 !important; }
+    [${DAY_CARD_ATTR}] .MuiCardContent-root { padding: 2px 4px !important; }
+    [${DAY_CARD_ATTR}] .MuiTableContainer-root { margin: 0 !important; overflow: visible !important; }
     [${DAY_CARD_ATTR}] .MuiTableCell-root,
     [${DAY_CARD_ATTR}] .MuiTableCell-root div {
       height: auto !important;
@@ -582,26 +508,15 @@
       max-height: none !important;
     }
     [${DAY_CARD_ATTR}] .MuiTableCell-root > div,
-    [${DAY_CARD_ATTR}] .MuiTableCell-root > div > div {
-      padding: 0 !important;
-      margin: 0 !important;
-    }
+    [${DAY_CARD_ATTR}] .MuiTableCell-root > div > div { padding: 0 !important; margin: 0 !important; }
     [${DAY_CARD_ATTR}] .MuiTableCell-root {
       padding: 2px 4px !important;
       font-size: 15px !important;
       line-height: 1.25 !important;
     }
-    [${DAY_CARD_ATTR}] .MuiTypography-root {
-      font-size: 15px !important;
-      line-height: 1.3 !important;
-    }
-    [${DAY_CARD_ATTR}] .MuiTableCell-head {
-      padding-top: 1px !important;
-      padding-bottom: 1px !important;
-    }
-    [${DAY_CARD_ATTR}] .MuiTableCell-head .MuiTypography-root {
-      font-size: 13px !important;
-    }
+    [${DAY_CARD_ATTR}] .MuiTypography-root { font-size: 15px !important; line-height: 1.3 !important; }
+    [${DAY_CARD_ATTR}] .MuiTableCell-head { padding-top: 1px !important; padding-bottom: 1px !important; }
+    [${DAY_CARD_ATTR}] .MuiTableCell-head .MuiTypography-root { font-size: 13px !important; }
     [${DAY_CARD_ATTR}] thead th[colspan] {
       width: auto !important;
       min-width: 0 !important;
@@ -610,31 +525,15 @@
       line-height: 1.25 !important;
     }
     [${DAY_CARD_ATTR}] th#start,
-    [${DAY_CARD_ATTR}] td[id$="_start"] {
-      width: 44px !important;
-      min-width: 0 !important;
-      white-space: nowrap;
-    }
+    [${DAY_CARD_ATTR}] td[id$="_start"] { width: 44px !important; min-width: 0 !important; white-space: nowrap; }
     [${DAY_CARD_ATTR}] th#subject,
-    [${DAY_CARD_ATTR}] td[id$="_subject"] {
-      width: 30% !important;
-      min-width: 0 !important;
-    }
+    [${DAY_CARD_ATTR}] td[id$="_subject"] { width: 30% !important; min-width: 0 !important; }
     [${DAY_CARD_ATTR}] th#homework,
-    [${DAY_CARD_ATTR}] td[id$="_homework"] {
-      width: auto !important;
-      min-width: 0 !important;
-    }
+    [${DAY_CARD_ATTR}] td[id$="_homework"] { width: auto !important; min-width: 0 !important; }
     [${DAY_CARD_ATTR}] th#mark,
-    [${DAY_CARD_ATTR}] td[id$="_mark"] {
-      width: 38px !important;
-      min-width: 0 !important;
-      text-align: center;
-    }
+    [${DAY_CARD_ATTR}] td[id$="_mark"] { width: 38px !important; min-width: 0 !important; text-align: center; }
     @media (max-width: 899.95px) {
-      div.MuiBox-root:has(> header.MuiAppBar-root) {
-        margin-top: 53px !important;
-      }
+      div.MuiBox-root:has(> header.MuiAppBar-root) { margin-top: 53px !important; }
       header.MuiAppBar-root + .MuiContainer-root {
         padding-left: 0 !important;
         display: grid !important;
@@ -643,13 +542,8 @@
         row-gap: 4px !important;
         align-items: center !important;
       }
-      header.MuiAppBar-root + .MuiContainer-root > * {
-        grid-column: 1 / -1 !important;
-      }
-      #date-fieldControl {
-        position: absolute !important;
-        margin: 0 !important;
-      }
+      header.MuiAppBar-root + .MuiContainer-root > * { grid-column: 1 / -1 !important; }
+      #date-fieldControl { position: absolute !important; margin: 0 !important; }
       header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root {
         grid-column: 1 !important;
         grid-row: 1 !important;
@@ -659,26 +553,15 @@
         gap: 8px !important;
         min-width: 0 !important;
       }
-      header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root[${QUARTER_ACTIVE_ATTR}] {
-        grid-column: 1 / -1 !important;
-      }
-      header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root > * {
-        margin-left: 0 !important;
-      }
+      header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root[${QUARTER_ACTIVE_ATTR}] { grid-column: 1 / -1 !important; }
+      header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root > * { margin-left: 0 !important; }
       header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root > .MuiBox-root:has(> [${TAB_GROUP_ATTR}]) {
         flex: 0 1 auto !important;
         min-width: 0 !important;
       }
-      [${WEEK_CARD_ATTR}]:not([${QUARTER_HIDE_ATTR}]),
-      [${FINAL_CARD_ATTR}]:not([${QUARTER_HIDE_ATTR}]) {
-        display: contents !important;
-      }
-      [${WEEK_CARD_ATTR}] > .MuiCardContent-root,
-      [${FINAL_CARD_ATTR}] > .MuiCardContent-root {
-        display: contents !important;
-      }
-      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root,
-      [${FINAL_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root {
+      ${card}:not([${QUARTER_HIDE_ATTR}]) { display: contents !important; }
+      ${card} > .MuiCardContent-root { display: contents !important; }
+      ${card} > .MuiCardContent-root > .MuiStack-root {
         grid-column: 2 !important;
         grid-row: 1 !important;
         display: flex !important;
@@ -688,68 +571,39 @@
         min-width: 0 !important;
         margin: 0 !important;
       }
-      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > *,
-      [${FINAL_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > * {
-        margin-left: 0 !important;
-      }
+      ${card} > .MuiCardContent-root > .MuiStack-root > * { margin-left: 0 !important; }
       [${WEEK_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > .MuiBox-root,
-      [${FINAL_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > .MuiButton-root {
-        order: 1 !important;
-        flex: 0 0 auto !important;
-      }
-      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > .MuiBox-root {
-        display: flex !important;
-        align-items: center !important;
-        gap: 8px !important;
-      }
-      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > .MuiTypography-bodyLgSemibold,
-      [${FINAL_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > .MuiTypography-bodyLgSemibold {
+      [${FINAL_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > .MuiButton-root { order: 1 !important; flex: 0 0 auto !important; }
+      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > .MuiBox-root { display: flex !important; align-items: center !important; gap: 8px !important; }
+      ${card} > .MuiCardContent-root > .MuiStack-root > .MuiTypography-bodyLgSemibold {
         order: 2 !important;
         min-width: 0 !important;
         overflow: hidden !important;
         text-overflow: ellipsis !important;
         white-space: nowrap !important;
       }
-      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > :not(.MuiStack-root),
-      [${FINAL_CARD_ATTR}] > .MuiCardContent-root > :not(.MuiStack-root) {
+      ${card} > .MuiCardContent-root > :not(.MuiStack-root) {
         grid-column: 1 / -1 !important;
         order: 999 !important;
         width: 100% !important;
         margin: 0 !important;
       }
-      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > :not(.MuiStack-root) .MuiButton-root,
-      [${FINAL_CARD_ATTR}] > .MuiCardContent-root > :not(.MuiStack-root) .MuiButton-root {
+      ${card} > .MuiCardContent-root > :not(.MuiStack-root) .MuiButton-root {
         width: 100% !important;
         margin-top: 0 !important;
       }
-      [${TAB_GROUP_ATTR}] {
-        flex: 0 1 auto !important;
-        min-width: 0 !important;
-      }
+      [${TAB_GROUP_ATTR}] { flex: 0 1 auto !important; min-width: 0 !important; }
       [${TAB_GROUP_ATTR}] > .MuiButton-root,
-      [${TAB_GROUP_ATTR}] > [${QUARTER_TAB_ATTR}] {
-        display: none !important;
-      }
-      [${TABS_SELECT_ATTR}] {
-        display: block !important;
-        width: auto !important;
-        max-width: 100% !important;
-      }
+      [${TAB_GROUP_ATTR}] > [${QUARTER_TAB_ATTR}] { display: none !important; }
+      [${TABS_SELECT_ATTR}] { display: block !important; width: auto !important; max-width: 100% !important; }
+      [${QUARTER_SELECTOR_ATTR}] button { display: none !important; }
+      [${QUARTER_SELECTOR_ATTR}] select { display: block !important; max-width: 100% !important; }
       [${DAY_CARD_ATTR}] th#subject,
-      [${DAY_CARD_ATTR}] td[id$="_subject"] {
-        width: auto !important;
-      }
+      [${DAY_CARD_ATTR}] td[id$="_subject"] { width: auto !important; }
       [${DAY_CARD_ATTR}] th#mark,
-      [${DAY_CARD_ATTR}] td[id$="_mark"] {
-        width: 1% !important;
-        white-space: nowrap;
-      }
-      [${DAY_CARD_ATTR}] td[id$="_subject"] > div {
-        position: relative !important;
-      }
-      [${DAY_CARD_ATTR}] td[id$="_subject"]:has(> div > .MuiTypography-bodySm:not(:empty)) > div > .MuiBox-root > .MuiBox-root:first-child {
-        padding-right: 46px !important;
-      }
+      [${DAY_CARD_ATTR}] td[id$="_mark"] { width: 1% !important; white-space: nowrap; }
+      [${DAY_CARD_ATTR}] td[id$="_subject"] > div { position: relative !important; }
+      [${DAY_CARD_ATTR}] td[id$="_subject"]:has(> div > .MuiTypography-bodySm:not(:empty)) > div > .MuiBox-root > .MuiBox-root:first-child { padding-right: 46px !important; }
       [${DAY_CARD_ATTR}] td[id$="_subject"] > div > .MuiTypography-bodySm {
         position: absolute;
         top: 0;
@@ -761,10 +615,7 @@
       }
     }
     @media (max-width: 599.95px) {
-      [${WEEK_CARD_ATTR}] .MuiTypography-bodyLgSemibold,
-      [${FINAL_CARD_ATTR}] .MuiTypography-bodyLgSemibold {
-        font-size: 14px !important;
-      }
+      ${card} .MuiTypography-bodyLgSemibold { font-size: 14px !important; }
     }
     `;
     return style;
@@ -779,32 +630,20 @@
     return null;
   }
 
-  function hideStudentHeader() {
+  function updateStudentHeader() {
     const h3 = findStudentHeaderH3();
-    const card = h3?.closest('.MuiCard-root');
-    if (card) card.setAttribute(HIDE_ATTR, '');
-  }
-
-  function getStudentInfo() {
-    const h3 = findStudentHeaderH3();
-    if (!h3) return null;
+    if (!h3) return;
+    h3.closest('.MuiCard-root')?.setAttribute(HIDE_ATTR, '');
     const match = h3.textContent.trim().match(STUDENT_CLASS_RE);
-    if (!match) return null;
+    if (!match) return;
     const name = h3.parentElement?.querySelector('p')?.textContent.trim() || '';
-    return { className: match[1], name };
-  }
-
-  function updateAppBarTitle() {
-    const info = getStudentInfo();
-    if (!info) return;
-    const title = [APP_BAR_TITLE, info.className, info.name].filter(Boolean).join(', ');
-    for (const h3 of document.querySelectorAll('header.MuiAppBar-root h3')) {
-      if (h3.textContent.trim() !== APP_BAR_TITLE) continue;
-      const textNode = h3.firstChild;
-      if (textNode?.nodeType === Node.TEXT_NODE) {
-        textNode.nodeValue = title;
+    const title = [APP_BAR_TITLE, match[1], name].filter(Boolean).join(', ');
+    for (const appTitle of document.querySelectorAll('header.MuiAppBar-root h3')) {
+      if (appTitle.textContent.trim() !== APP_BAR_TITLE) continue;
+      if (appTitle.firstChild?.nodeType === Node.TEXT_NODE) {
+        appTitle.firstChild.nodeValue = title;
       } else {
-        h3.textContent = title;
+        appTitle.textContent = title;
       }
     }
   }
@@ -916,10 +755,7 @@
   // ---------- quarter marks tab ----------
 
   function ensureQuarterButton() {
-    const finalBtn = [...document.querySelectorAll('button')].find(
-      (b) =>
-        b.textContent.trim() === 'Итоговые отметки' && !b.hasAttribute(QUARTER_TAB_ATTR),
-    );
+    const finalBtn = findNativeTabButton(TAB_FINAL);
     if (!finalBtn || !finalBtn.parentElement) return;
     const parent = finalBtn.parentElement;
     let btn = parent.querySelector(`:scope > [${QUARTER_TAB_ATTR}]`);
@@ -927,7 +763,7 @@
       btn = document.createElement('button');
       btn.type = 'button';
       btn.setAttribute(QUARTER_TAB_ATTR, '');
-      btn.textContent = 'Отметки в четверти';
+      btn.textContent = TAB_QUARTER;
       btn.addEventListener('click', onQuarterTabClick);
       parent.insertBefore(btn, finalBtn.nextSibling);
     }
@@ -961,13 +797,13 @@
     quarterActive = false;
     refresh();
     select.value = value;
-    const btn = findNativeTabButton(value === 'final' ? 'Итоговые отметки' : 'Текущие уроки');
+    const btn = findNativeTabButton(value === 'final' ? TAB_FINAL : TAB_CURRENT);
     if (btn) btn.click();
     setTimeout(refresh, 0);
   }
 
   function renderTabsSelect() {
-    const finalBtn = findNativeTabButton('Итоговые отметки');
+    const finalBtn = findNativeTabButton(TAB_FINAL);
     const group = finalBtn && finalBtn.parentElement;
     if (!group) return;
     group.setAttribute(TAB_GROUP_ATTR, '');
@@ -1007,14 +843,23 @@
     }
   }
 
-  function onQuarterSelectClick(e) {
-    const btn = e.target instanceof Element ? e.target.closest(`button[${QUARTER_OPTION_ATTR}]`) : null;
-    if (!btn) return;
-    const id = btn.getAttribute(QUARTER_OPTION_ATTR);
+  function selectQuarter(id) {
     if (!id || id === selectedQuarterId) return;
     selectedQuarterId = id;
     refresh();
     loadQuarterData();
+  }
+
+  function onQuarterSelectClick(e) {
+    const btn = e.target instanceof Element ? e.target.closest(`button[${QUARTER_OPTION_ATTR}]`) : null;
+    if (btn) selectQuarter(btn.getAttribute(QUARTER_OPTION_ATTR));
+  }
+
+  function onQuarterSelectChange(e) {
+    const select = e.target;
+    if (select instanceof HTMLSelectElement && select.hasAttribute(QUARTER_SELECT_ATTR)) {
+      selectQuarter(select.value);
+    }
   }
 
   function renderQuarterSelector() {
@@ -1027,25 +872,36 @@
       selector = document.createElement('div');
       selector.setAttribute(QUARTER_SELECTOR_ATTR, '');
       selector.addEventListener('click', onQuarterSelectClick);
+      selector.addEventListener('change', onQuarterSelectChange);
       stack.append(selector);
     }
     const signature = JSON.stringify([
       selectedQuarterId,
       quartersMeta.status,
-      quartersMeta.list.map((q) => [getQuarterId(q), QUARTER_LABELS[q.title] || q.title]),
+      quartersMeta.list.map((q) => [getQuarterId(q), getQuarterLabel(q)]),
     ]);
     if (selector.__esmSig === signature) return;
     selector.__esmSig = signature;
     selector.textContent = '';
+    const select = document.createElement('select');
+    select.setAttribute(QUARTER_SELECT_ATTR, '');
+    select.setAttribute('aria-label', 'Четверть');
     for (const q of quartersMeta.list) {
       const id = getQuarterId(q);
+      const label = getQuarterLabel(q) || 'Четверть';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.setAttribute(QUARTER_OPTION_ATTR, id);
-      btn.textContent = QUARTER_LABELS[q.title] || q.title || 'Четверть';
+      btn.textContent = label;
       if (id === selectedQuarterId) btn.setAttribute(QUARTER_OPTION_ACTIVE_ATTR, '');
       selector.append(btn);
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = label;
+      if (id === selectedQuarterId) opt.selected = true;
+      select.append(opt);
     }
+    selector.append(select);
   }
 
   function onDocumentClick(e) {
@@ -1059,7 +915,7 @@
       return;
     }
     const label = target.textContent.trim();
-    if (label === 'Текущие уроки' || label === 'Итоговые отметки') {
+    if (label === TAB_CURRENT || label === TAB_FINAL) {
       quarterActive = false;
       refresh();
       setTimeout(refresh, 0);
@@ -1093,6 +949,10 @@
     return el;
   }
 
+  function makeStateBlock(text) {
+    return makeCell('div', 'esm-q-state', text);
+  }
+
   function renderQuarterPanel() {
     const old = document.querySelector(`[${QUARTER_PANEL_ATTR}]`);
     if (!quarterActive) {
@@ -1124,42 +984,28 @@
 
     const title = document.createElement('div');
     title.className = 'esm-q-title';
-    const shownQuarter = quarterState.quarter || getSelectedQuarter();
-    const quarterLabel =
-      shownQuarter && (QUARTER_LABELS[shownQuarter.title] || shownQuarter.title);
+    const quarterLabel = getQuarterLabel(quarterState.quarter || getSelectedQuarter());
     title.textContent = quarterLabel ? `Отметки за ${quarterLabel}` : 'Отметки в четверти';
     panel.append(title);
 
     if (quarterState.status === 'error') {
-      const state = document.createElement('div');
-      state.className = 'esm-q-state';
-      state.textContent = `Не удалось загрузить отметки: ${quarterState.error || 'ошибка'}`;
-      panel.append(state);
+      panel.append(makeStateBlock(`Не удалось загрузить отметки: ${quarterState.error || 'ошибка'}`));
       return;
     }
 
     if (quartersMeta.status === 'error' && quarterState.status !== 'ready') {
-      const state = document.createElement('div');
-      state.className = 'esm-q-state';
-      state.textContent = `Не удалось загрузить список четвертей: ${quartersMeta.error || 'ошибка'}`;
-      panel.append(state);
+      panel.append(makeStateBlock(`Не удалось загрузить список четвертей: ${quartersMeta.error || 'ошибка'}`));
       return;
     }
 
     if (quarterState.status !== 'ready') {
-      const state = document.createElement('div');
-      state.className = 'esm-q-state';
-      state.textContent = 'Загрузка отметок…';
-      panel.append(state);
+      panel.append(makeStateBlock('Загрузка отметок…'));
       return;
     }
 
     const rows = quarterState.rows || [];
     if (!rows.length) {
-      const state = document.createElement('div');
-      state.className = 'esm-q-state';
-      state.textContent = 'Отметок в этой четверти пока нет';
-      panel.append(state);
+      panel.append(makeStateBlock('Отметок в этой четверти пока нет'));
       return;
     }
 
@@ -1208,8 +1054,7 @@
   // ---------- refresh loop ----------
 
   function refresh() {
-    hideStudentHeader();
-    updateAppBarTitle();
+    updateStudentHeader();
     updateDayRows();
     markDayTables();
     updateWeekLabel();
@@ -1242,9 +1087,6 @@
       subtree: true,
       characterData: true,
     });
-    const mobileQuery = window.matchMedia('(max-width: 899.95px)');
-    if (mobileQuery.addEventListener) mobileQuery.addEventListener('change', scheduleRefresh);
-    else if (mobileQuery.addListener) mobileQuery.addListener(scheduleRefresh);
   }
 
   if (document.readyState === 'loading') {
