@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         e-schools.by mod
 // @namespace    https://github.com/ojuuji/e-schools-mod
-// @version      0.3.7
+// @version      0.3.8
 // @description  Fits diary to the viewport and adds quarter marks tab.
 // @author       Mikalai Ananenka
 // @downloadURL  https://esm.ojuuji.com/e-schools-mod.user.js
@@ -520,6 +520,14 @@
       line-height: 1.25 !important;
     }
     [${DAY_CARD_ATTR}] .MuiTypography-root { font-size: calc(15px + var(--esm-fit-font)) !important; line-height: 1.3 !important; }
+    [${DAY_CARD_ATTR}] td[id$="_homework"] .MuiTypography-root {
+      display: block !important;
+      overflow: visible !important;
+      -webkit-line-clamp: none !important;
+      line-clamp: none !important;
+      -webkit-box-orient: initial !important;
+      text-overflow: clip !important;
+    }
     [${DAY_CARD_ATTR}] .MuiTableCell-head { padding-top: calc(1px + var(--esm-fit-pad) * 0.5) !important; padding-bottom: calc(1px + var(--esm-fit-pad) * 0.5) !important; }
     [${DAY_CARD_ATTR}] .MuiTableCell-head .MuiTypography-root { font-size: calc(13px + var(--esm-fit-font) * 0.6) !important; }
     [${DAY_CARD_ATTR}] thead th[colspan] {
