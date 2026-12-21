@@ -1,28 +1,319 @@
 // ==UserScript==
 // @name         E-Schools Mod
 // @namespace    e-schools-mod
-// @version      0.1.15
-// @description  Fits diary to the viewport and adds per-subject marks summaries.
+// @version      0.3.0
+// @description  Fits diary to the viewport and adds quarter marks tab.
 // @match        https://diary.e-schools.by/*
 // @grant        none
-// @run-at       document-idle
+// @run-at       document-start
 // ==/UserScript==
 
 (() => {
   'use strict';
 
+  // ---------- network capture (must be installed at document-start) ----------
+
+  const api = { auth: null, school: null, classUuid: null, student: null };
+
+  function noteAuth(value) {
+    if (value) api.auth = String(value);
+  }
+
+  function noteApiUrl(url) {
+    try {
+      const u = String(url);
+      let m = u.match(/\/api\/v1\/education\/diary\/schools\/([^/?#]+)\/classes\/([^/?#]+)\/students\/([^/?#]+)/);
+      if (m) {
+        api.school = m[1];
+        api.classUuid = m[2];
+        api.student = m[3];
+        return;
+      }
+      m = u.match(/\/api\/v1\/education\/diary\/schools\/([^/?#]+)\/students\/([^/?#]+)/);
+      if (m) {
+        api.school = m[1];
+        api.student = m[2];
+      }
+    } catch {}
+  }
+
+  try {
+    const origOpen = XMLHttpRequest.prototype.open;
+    const origSetHeader = XMLHttpRequest.prototype.setRequestHeader;
+    XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+      try {
+        noteApiUrl(url);
+      } catch {}
+      return origOpen.call(this, method, url, ...rest);
+    };
+    XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+      try {
+        if (String(name).toLowerCase() === 'authorization') noteAuth(value);
+      } catch {}
+      return origSetHeader.call(this, name, value);
+    };
+  } catch {}
+
+  try {
+    const origFetch = window.fetch;
+    window.fetch = function (input, init) {
+      try {
+        const url = typeof input === 'string' ? input : input && input.url;
+        noteApiUrl(url);
+        const headers = (init && init.headers) || (input && input.headers);
+        if (headers) {
+          const getHeader = (name) => {
+            if (typeof headers.get === 'function') return headers.get(name);
+            if (Array.isArray(headers)) {
+              const pair = headers.find(([k]) => String(k).toLowerCase() === name);
+              return pair ? pair[1] : null;
+            }
+            if (typeof headers === 'object') {
+              const key = Object.keys(headers).find((k) => k.toLowerCase() === name);
+              return key ? headers[key] : null;
+            }
+            return null;
+          };
+          const auth = getHeader('authorization');
+          if (auth) noteAuth(auth);
+        }
+      } catch {}
+      return origFetch.apply(this, arguments);
+    };
+  } catch {}
+
+  // ---------- constants ----------
+
   const HIDE_ATTR = 'data-esm-hidden';
   const WEEK_LABEL_ATTR = 'data-esm-week-label';
+  const WEEK_CONTROLS_ATTR = 'data-esm-week-controls';
   const DAY_CARD_ATTR = 'data-esm-day-card';
   const SUMMARY_CONTENT_ATTR = 'data-esm-summary-content';
   const DAY_GRID_ATTR = 'data-esm-day-grid';
+  const QUARTER_TAB_ATTR = 'data-esm-quarter-tab';
+  const QUARTER_ACTIVE_ATTR = 'data-esm-quarter-active';
+  const QUARTER_HIDE_ATTR = 'data-esm-quarter-hidden';
+  const QUARTER_PANEL_ATTR = 'data-esm-quarter-panel';
+  const QUARTER_SELECTOR_ATTR = 'data-esm-quarter-selector';
+  const QUARTER_OPTION_ATTR = 'data-esm-quarter-option';
+  const QUARTER_OPTION_ACTIVE_ATTR = 'data-esm-quarter-option-active';
   const STUDENT_HEADER_PREFIX = 'Электронный дневник обучающегося';
   const STUDENT_CLASS_RE = /^Электронный дневник обучающегося\s+(.+?)\s+класса/;
   const APP_BAR_TITLE = 'Электронный дневник';
 
-  const style = document.createElement('style');
-  style.textContent = `
-    [${HIDE_ATTR}] { display: none !important; }
+  const QUARTER_LABELS = {
+    FIRST_QUARTER: '1 четверть',
+    SECOND_QUARTER: '2 четверть',
+    THIRD_QUARTER: '3 четверть',
+    FOURTH_QUARTER: '4 четверть',
+    EXAM: 'Экзамен',
+    YEAR: 'Годовая',
+  };
+
+  const quartersMeta = { status: 'idle', list: [], weeks: [], currentId: null, loading: false, error: null };
+  const quarterDataCache = new Map();
+  let quarterState = { status: 'idle', rows: null, quarter: null, error: null };
+  let selectedQuarterId = null;
+  let quarterActive = false;
+  let quarterLoadToken = 0;
+
+  function getQuarterId(q) {
+    return q.uuid || q.title;
+  }
+
+  function getSelectedQuarter() {
+    return quartersMeta.list.find((q) => getQuarterId(q) === selectedQuarterId) || null;
+  }
+
+  function getPageContainer() {
+    return document.querySelector('header.MuiAppBar-root + .MuiContainer-root');
+  }
+
+  // ---------- API helpers ----------
+
+  async function apiGet(path, options) {
+    const opts = options || {};
+    const headers = {
+      Accept: 'application/json, text/plain, */*',
+      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(api.auth ? { Authorization: api.auth } : {}),
+      ...(opts.headers || {}),
+    };
+    const res = await fetch(path, {
+      method: opts.method || 'GET',
+      body: opts.body,
+      headers,
+      credentials: 'same-origin',
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  }
+
+  async function waitForApi() {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (api.auth && api.school && api.student) return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    if (!api.auth) throw new Error('не удалось получить авторизацию');
+    if (!api.school || !api.student) throw new Error('не удалось определить обучающегося');
+  }
+
+  async function ensureClassUuid() {
+    if (api.classUuid) return api.classUuid;
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const dateStr = `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()}`;
+    const iso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const data = await apiGet(
+      `/api/v1/education/diary/schools/${api.school}/students/${api.student}/classes`,
+      { method: 'POST', body: JSON.stringify({ from: dateStr, to: dateStr }) },
+    );
+    const fromDate = data && data.classes_by_date && data.classes_by_date[iso];
+    const fromList = data && Array.isArray(data.classes) ? data.classes : [];
+    const uuid = (fromDate && fromDate[0]) || (fromList[0] && fromList[0].uuid);
+    if (!uuid) throw new Error('не удалось определить класс');
+    api.classUuid = uuid;
+    return uuid;
+  }
+
+  async function loadQuartersMeta() {
+    if (quartersMeta.loading) return;
+    quartersMeta.loading = true;
+    quartersMeta.status = 'loading';
+    quartersMeta.error = null;
+    refresh();
+    try {
+      await waitForApi();
+      const [activities, weekActivities] = await Promise.all([
+        apiGet('/api/v1/education/diary/time_activities'),
+        apiGet('/api/v1/education/diary/time_activities/week_activities'),
+      ]);
+      const list = (Array.isArray(activities) ? activities : [])
+        .filter((x) => x && (x.type === 'QUARTER' || /QUARTER/.test(String(x.title))))
+        .sort((a, b) => a.start_date - b.start_date);
+      if (!list.length) throw new Error('не найден учебный период');
+      quartersMeta.list = list;
+      quartersMeta.weeks = Array.isArray(weekActivities) ? weekActivities : [];
+      const now = Date.now();
+      const current =
+        list.find((q) => now >= q.start_date && now <= q.end_date) ||
+        [...list].reverse().find((q) => q.start_date <= now) ||
+        list[0];
+      quartersMeta.currentId = getQuarterId(current);
+      quartersMeta.status = 'ready';
+      if (!selectedQuarterId) selectedQuarterId = quartersMeta.currentId;
+    } catch (err) {
+      quartersMeta.status = 'error';
+      quartersMeta.error = err && err.message ? err.message : String(err);
+    } finally {
+      quartersMeta.loading = false;
+      refresh();
+    }
+  }
+
+  async function loadQuarterData() {
+    const quarter = getSelectedQuarter();
+    if (!quarter || quartersMeta.status !== 'ready') return;
+    const quarterId = getQuarterId(quarter);
+    const token = ++quarterLoadToken;
+    quarterState = { status: 'loading', rows: null, quarter, error: null };
+    refresh();
+
+    try {
+      await waitForApi();
+      const classUuid = await ensureClassUuid();
+      const cacheKey = `${api.school}|${classUuid}|${api.student}|${quarterId}`;
+      if (quarterDataCache.has(cacheKey)) {
+        const cached = quarterDataCache.get(cacheKey);
+        if (token === quarterLoadToken && selectedQuarterId === quarterId) {
+          quarterState = { status: 'ready', rows: cached.rows, quarter, error: null };
+          refresh();
+        }
+        return;
+      }
+
+      const weeks = quartersMeta.weeks
+        .filter((w) => w.start_ts <= quarter.end_date && w.end_ts >= quarter.start_date)
+        .sort((a, b) => a.start_ts - b.start_ts);
+
+      const lessonsByWeek = await Promise.all(
+        weeks.map((w) =>
+          apiGet(
+            `/api/v1/education/diary/schools/${api.school}/classes/${classUuid}/students/${api.student}/lessons?week_activity_uuid=${encodeURIComponent(w.uuid)}`,
+          ),
+        ),
+      );
+
+      const subjects = new Map();
+      for (const lessons of lessonsByWeek) {
+        if (!Array.isArray(lessons)) continue;
+        const days = [...lessons].sort((a, b) => a.date - b.date);
+        for (const day of days) {
+          const slots = [...(day.slots || [])].sort((a, b) => a.number - b.number);
+          for (const slot of slots) {
+            const lm = slot.lesson_mark;
+            if (!lm || lm.mark == null) continue;
+            const markStr = String(lm.mark).trim();
+            if (!markStr) continue;
+            const id = slot.subject_id || slot.subject_title || 'unknown';
+            let entry = subjects.get(id);
+            if (!entry) {
+              entry = { title: slot.subject_title || '—', marks: [], values: [] };
+              subjects.set(id, entry);
+            }
+            entry.marks.push(markStr);
+            const parts = markStr.includes('/') ? markStr.split('/') : [markStr];
+            for (const part of parts) {
+              const s = part.trim().replace(',', '.');
+              if (/^\d+(?:\.\d+)?$/.test(s)) entry.values.push(Number(s));
+            }
+          }
+        }
+      }
+
+      const rows = [...subjects.values()]
+        .map((s) => ({
+          title: s.title,
+          marks: s.marks,
+          count: s.values.length,
+          average: s.values.length
+            ? s.values.reduce((a, b) => a + b, 0) / s.values.length
+            : null,
+        }))
+        .sort((a, b) => a.title.localeCompare(b.title, 'ru'));
+
+      quarterDataCache.set(cacheKey, { rows });
+      if (token === quarterLoadToken && selectedQuarterId === quarterId) {
+        quarterState = { status: 'ready', rows, quarter, error: null };
+        refresh();
+      }
+    } catch (err) {
+      if (token === quarterLoadToken && selectedQuarterId === quarterId) {
+        quarterState = {
+          status: 'error',
+          rows: null,
+          quarter,
+          error: err && err.message ? err.message : String(err),
+        };
+        refresh();
+      }
+    }
+  }
+
+  // ---------- styles ----------
+
+  function createStyle() {
+    const style = document.createElement('style');
+    style.textContent = `
+    [${HIDE_ATTR}],
+    [${QUARTER_HIDE_ATTR}] { display: none !important; }
 
     .MuiCard-root,
     .MuiDrawer-paper {
@@ -55,7 +346,7 @@
     header.MuiAppBar-root + .MuiContainer-root {
       padding-top: 4px !important;
       padding-bottom: 8px !important;
-      padding-right: 8px !important;
+      padding-right: 4px !important;
     }
     header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root {
       margin-top: 4px !important;
@@ -79,6 +370,122 @@
       line-height: 1.2;
       white-space: nowrap;
       text-align: right;
+    }
+
+    [${QUARTER_TAB_ATTR}] {
+      box-sizing: border-box;
+      font-family: inherit;
+      font-size: 16px;
+      font-weight: 400;
+      line-height: 19.2px;
+      padding: 8px 20px;
+      border-radius: 8px;
+      border: 1px solid #B3CCEC;
+      background: #fff;
+      color: #252525;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    [${QUARTER_TAB_ATTR}][${QUARTER_ACTIVE_ATTR}] {
+      background: #4982DD;
+      border-color: #4982DD;
+      color: #fff;
+    }
+    header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root[${QUARTER_ACTIVE_ATTR}] .MuiButton-root {
+      background-color: #fff !important;
+      color: #252525 !important;
+      border: 1px solid #B3CCEC !important;
+    }
+    header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root[${QUARTER_ACTIVE_ATTR}] .MuiButton-root .MuiTypography-root {
+      color: inherit !important;
+    }
+    header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root[${QUARTER_ACTIVE_ATTR}] [${WEEK_CONTROLS_ATTR}] {
+      display: none !important;
+    }
+    [${QUARTER_SELECTOR_ATTR}] {
+      display: none;
+    }
+    header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root[${QUARTER_ACTIVE_ATTR}] [${QUARTER_SELECTOR_ATTR}] {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+    }
+    [${QUARTER_SELECTOR_ATTR}] button {
+      box-sizing: border-box;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 400;
+      line-height: 1.2;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid #B3CCEC;
+      background: #fff;
+      color: #252525;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    [${QUARTER_SELECTOR_ATTR}] button[${QUARTER_OPTION_ACTIVE_ATTR}] {
+      background: #4982DD;
+      border-color: #4982DD;
+      color: #fff;
+    }
+
+    [${QUARTER_PANEL_ATTR}] {
+      margin-top: 4px;
+      padding: 8px 10px;
+      background: #fff;
+      border-radius: 5px;
+      color: #252525;
+      overflow-x: auto;
+    }
+    [${QUARTER_PANEL_ATTR}] .esm-q-title {
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 1.25;
+      margin-bottom: 4px;
+    }
+    [${QUARTER_PANEL_ATTR}] .esm-q-state {
+      padding: 8px 2px;
+      color: #5E5E5E;
+      font-size: 14px;
+    }
+    [${QUARTER_PANEL_ATTR}] table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 15px;
+    }
+    [${QUARTER_PANEL_ATTR}] th,
+    [${QUARTER_PANEL_ATTR}] td {
+      padding: 4px 6px;
+      border-bottom: 1px solid #DCE5F1;
+      text-align: left;
+      vertical-align: top;
+      line-height: 1.3;
+    }
+    [${QUARTER_PANEL_ATTR}] th {
+      font-size: 13px;
+      font-weight: 600;
+      color: #5E5E5E;
+    }
+    [${QUARTER_PANEL_ATTR}] th.esm-q-num,
+    [${QUARTER_PANEL_ATTR}] td.esm-q-num {
+      width: 32px;
+      text-align: center;
+    }
+    [${QUARTER_PANEL_ATTR}] th.esm-q-avg,
+    [${QUARTER_PANEL_ATTR}] td.esm-q-avg {
+      width: 110px;
+      text-align: center;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    [${QUARTER_PANEL_ATTR}] tr.esm-q-total td {
+      border-bottom: none;
+      font-weight: 600;
     }
 
     .MuiCard-root:has(> [${DAY_GRID_ATTR}]) {
@@ -162,8 +569,11 @@
       min-width: 0 !important;
       text-align: center;
     }
-  `;
-  document.head.append(style);
+    `;
+    return style;
+  }
+
+  // ---------- existing diary tweaks ----------
 
   function findStudentHeaderH3() {
     for (const h3 of document.querySelectorAll('h3')) {
@@ -226,25 +636,24 @@
 
   function updateWeekLabel() {
     const existing = [...document.querySelectorAll(`[${WEEK_LABEL_ATTR}]`)];
-    const container = document.querySelector('header.MuiAppBar-root + .MuiContainer-root');
+    const container = getPageContainer();
     const removeAll = () => existing.forEach((el) => el.remove());
     if (!container) {
       removeAll();
       return;
     }
 
-    let weekCard = null;
-    let weekSpan = null;
-    for (const child of container.children) {
-      if (!child.classList.contains('MuiCard-root') || child.querySelector('table')) continue;
-      const span = child.querySelector('.MuiTypography-bodyLgSemibold');
-      if (span) {
-        weekCard = child;
-        weekSpan = span;
-        break;
-      }
-    }
-    if (!weekCard) {
+    const gridCard = [...container.children].find(
+      (el) =>
+        el.classList.contains('MuiCard-root') &&
+        el.querySelector(`:scope > [${DAY_GRID_ATTR}]`),
+    );
+    const weekCard = gridCard && gridCard.previousElementSibling;
+    const weekSpan =
+      weekCard && weekCard.classList.contains('MuiCard-root')
+        ? weekCard.querySelector('.MuiTypography-bodyLgSemibold')
+        : null;
+    if (!weekCard || !weekSpan) {
       removeAll();
       return;
     }
@@ -254,14 +663,14 @@
     const buttonGroups = stack
       ? [...stack.children].filter((el) => el.querySelector('button'))
       : [];
-    const rightGroup =
-      buttonGroups.find((el) =>
-        [...el.querySelectorAll('button')].some((b) => b.textContent.trim() === ''),
-      ) || buttonGroups[buttonGroups.length - 1];
+    const rightGroup = buttonGroups.find((el) =>
+      [...el.querySelectorAll('button')].some((b) => b.textContent.trim() === ''),
+    );
     if (!rightGroup) {
       removeAll();
       return;
     }
+    rightGroup.setAttribute(WEEK_CONTROLS_ATTR, '');
 
     let label = rightGroup.querySelector(`:scope > [${WEEK_LABEL_ATTR}]`);
     if (!label) {
@@ -284,6 +693,241 @@
     }
   }
 
+  // ---------- quarter marks tab ----------
+
+  function ensureQuarterButton() {
+    const finalBtn = [...document.querySelectorAll('button')].find(
+      (b) =>
+        b.textContent.trim() === 'Итоговые отметки' && !b.hasAttribute(QUARTER_TAB_ATTR),
+    );
+    if (!finalBtn || !finalBtn.parentElement) return;
+    const parent = finalBtn.parentElement;
+    let btn = parent.querySelector(`:scope > [${QUARTER_TAB_ATTR}]`);
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute(QUARTER_TAB_ATTR, '');
+      btn.textContent = 'Отметки в четверти';
+      btn.addEventListener('click', onQuarterTabClick);
+      parent.insertBefore(btn, finalBtn.nextSibling);
+    }
+    if (quarterActive) btn.setAttribute(QUARTER_ACTIVE_ATTR, '');
+    else btn.removeAttribute(QUARTER_ACTIVE_ATTR);
+  }
+
+  async function onQuarterTabClick(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (quarterActive && quarterState.status !== 'error' && quartersMeta.status !== 'error') return;
+    quarterActive = true;
+    refresh();
+    if (quartersMeta.status !== 'ready') {
+      await loadQuartersMeta();
+    }
+    if (quartersMeta.status === 'ready' && selectedQuarterId) {
+      await loadQuarterData();
+    }
+  }
+
+  function onQuarterSelectClick(e) {
+    const btn = e.target instanceof Element ? e.target.closest(`button[${QUARTER_OPTION_ATTR}]`) : null;
+    if (!btn) return;
+    const id = btn.getAttribute(QUARTER_OPTION_ATTR);
+    if (!id || id === selectedQuarterId) return;
+    selectedQuarterId = id;
+    refresh();
+    loadQuarterData();
+  }
+
+  function renderQuarterSelector() {
+    const container = getPageContainer();
+    if (!container) return;
+    const stack = container.querySelector(':scope > .MuiStack-root');
+    if (!stack) return;
+    let selector = stack.querySelector(`:scope > [${QUARTER_SELECTOR_ATTR}]`);
+    if (!selector) {
+      selector = document.createElement('div');
+      selector.setAttribute(QUARTER_SELECTOR_ATTR, '');
+      selector.addEventListener('click', onQuarterSelectClick);
+      stack.append(selector);
+    }
+    const signature = JSON.stringify([
+      selectedQuarterId,
+      quartersMeta.status,
+      quartersMeta.list.map((q) => [getQuarterId(q), QUARTER_LABELS[q.title] || q.title]),
+    ]);
+    if (selector.__esmSig === signature) return;
+    selector.__esmSig = signature;
+    selector.textContent = '';
+    for (const q of quartersMeta.list) {
+      const id = getQuarterId(q);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute(QUARTER_OPTION_ATTR, id);
+      btn.textContent = QUARTER_LABELS[q.title] || q.title || 'Четверть';
+      if (id === selectedQuarterId) btn.setAttribute(QUARTER_OPTION_ACTIVE_ATTR, '');
+      selector.append(btn);
+    }
+  }
+
+  function onDocumentClick(e) {
+    if (!quarterActive) return;
+    const target = e.target instanceof Element ? e.target.closest('button') : null;
+    if (
+      !target ||
+      target.hasAttribute(QUARTER_TAB_ATTR) ||
+      target.closest(`[${QUARTER_SELECTOR_ATTR}]`)
+    ) {
+      return;
+    }
+    const label = target.textContent.trim();
+    if (label === 'Текущие уроки' || label === 'Итоговые отметки') {
+      quarterActive = false;
+      refresh();
+    }
+  }
+
+  function applyQuarterView() {
+    const container = getPageContainer();
+    if (!container) return;
+    const stack = container.querySelector(':scope > .MuiStack-root');
+    if (stack) {
+      if (quarterActive) stack.setAttribute(QUARTER_ACTIVE_ATTR, '');
+      else stack.removeAttribute(QUARTER_ACTIVE_ATTR);
+    }
+    for (const child of container.children) {
+      if (child === stack || child.hasAttribute(QUARTER_PANEL_ATTR)) continue;
+      if (quarterActive) child.setAttribute(QUARTER_HIDE_ATTR, '');
+      else child.removeAttribute(QUARTER_HIDE_ATTR);
+    }
+  }
+
+  function formatAverage(avg) {
+    if (avg == null) return '—';
+    return (Math.floor(avg * 100 + 1e-9) / 100).toFixed(2);
+  }
+
+  function makeCell(tag, cls, text) {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    el.textContent = text;
+    return el;
+  }
+
+  function renderQuarterPanel() {
+    const old = document.querySelector(`[${QUARTER_PANEL_ATTR}]`);
+    if (!quarterActive) {
+      if (old) old.remove();
+      return;
+    }
+    const container = getPageContainer();
+    if (!container) return;
+
+    let panel = old;
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.setAttribute(QUARTER_PANEL_ATTR, '');
+      const stack = container.querySelector(':scope > .MuiStack-root');
+      container.insertBefore(panel, stack ? stack.nextSibling : null);
+    }
+
+    const signature = JSON.stringify([
+      quarterState.status,
+      quarterState.error,
+      (quarterState.quarter && quarterState.quarter.title) || selectedQuarterId,
+      quarterState.rows,
+      quartersMeta.status,
+      quartersMeta.error,
+    ]);
+    if (panel.__esmSig === signature) return;
+    panel.__esmSig = signature;
+    panel.textContent = '';
+
+    const title = document.createElement('div');
+    title.className = 'esm-q-title';
+    const shownQuarter = quarterState.quarter || getSelectedQuarter();
+    const quarterLabel =
+      shownQuarter && (QUARTER_LABELS[shownQuarter.title] || shownQuarter.title);
+    title.textContent = quarterLabel ? `Отметки за ${quarterLabel}` : 'Отметки в четверти';
+    panel.append(title);
+
+    if (quarterState.status === 'error') {
+      const state = document.createElement('div');
+      state.className = 'esm-q-state';
+      state.textContent = `Не удалось загрузить отметки: ${quarterState.error || 'ошибка'}`;
+      panel.append(state);
+      return;
+    }
+
+    if (quartersMeta.status === 'error' && quarterState.status !== 'ready') {
+      const state = document.createElement('div');
+      state.className = 'esm-q-state';
+      state.textContent = `Не удалось загрузить список четвертей: ${quartersMeta.error || 'ошибка'}`;
+      panel.append(state);
+      return;
+    }
+
+    if (quarterState.status !== 'ready') {
+      const state = document.createElement('div');
+      state.className = 'esm-q-state';
+      state.textContent = 'Загрузка отметок…';
+      panel.append(state);
+      return;
+    }
+
+    const rows = quarterState.rows || [];
+    if (!rows.length) {
+      const state = document.createElement('div');
+      state.className = 'esm-q-state';
+      state.textContent = 'Отметок в этой четверти пока нет';
+      panel.append(state);
+      return;
+    }
+
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    headRow.append(
+      makeCell('th', 'esm-q-num', '№'),
+      makeCell('th', '', 'Предмет'),
+      makeCell('th', '', 'Отметки'),
+      makeCell('th', 'esm-q-avg', 'Средний балл'),
+    );
+    thead.append(headRow);
+
+    const tbody = document.createElement('tbody');
+    rows.forEach((row, index) => {
+      const tr = document.createElement('tr');
+      tr.append(
+        makeCell('td', 'esm-q-num', String(index + 1)),
+        makeCell('td', '', row.title),
+        makeCell('td', '', row.marks.join(', ')),
+        makeCell('td', 'esm-q-avg', formatAverage(row.average)),
+      );
+      tbody.append(tr);
+    });
+
+    const totalCount = rows.reduce((n, r) => n + (r.count || 0), 0);
+    if (totalCount) {
+      const totalAvg =
+        rows.reduce((s, r) => s + (r.average || 0) * (r.count || 0), 0) / totalCount;
+      const tr = document.createElement('tr');
+      tr.className = 'esm-q-total';
+      tr.append(
+        makeCell('td', 'esm-q-num', ''),
+        makeCell('td', '', 'Итого'),
+        makeCell('td', '', ''),
+        makeCell('td', 'esm-q-avg', formatAverage(totalAvg)),
+      );
+      tbody.append(tr);
+    }
+
+    table.append(thead, tbody);
+    panel.append(table);
+  }
+
+  // ---------- refresh loop ----------
+
   function refresh() {
     hideStudentHeader();
     updateAppBarTitle();
@@ -291,6 +935,10 @@
     markDayTables();
     updateWeekLabel();
     markSummaryCard();
+    ensureQuarterButton();
+    renderQuarterSelector();
+    applyQuarterView();
+    renderQuarterPanel();
   }
 
   let scheduled = false;
@@ -303,12 +951,21 @@
     });
   }
 
-  refresh();
+  function initDom() {
+    document.head.append(createStyle());
+    document.addEventListener('click', onDocumentClick, true);
+    refresh();
+    const root = document.getElementById('root') || document.body;
+    new MutationObserver(scheduleRefresh).observe(root, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  }
 
-  const root = document.getElementById('root') || document.body;
-  new MutationObserver(scheduleRefresh).observe(root, {
-    childList: true,
-    subtree: true,
-    characterData: true,
-  });
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initDom, { once: true });
+  } else {
+    initDom();
+  }
 })();
