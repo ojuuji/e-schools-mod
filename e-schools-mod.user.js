@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         e-schools.by mod
 // @namespace    https://github.com/ojuuji/e-schools-mod
-// @version      0.3.6
+// @version      0.3.7
 // @description  Fits diary to the viewport and adds quarter marks tab.
 // @author       Mikalai Ananenka
 // @downloadURL  https://esm.ojuuji.com/e-schools-mod.user.js
@@ -352,9 +352,14 @@
     const style = document.createElement('style');
     const card = `:is([${WEEK_CARD_ATTR}], [${FINAL_CARD_ATTR}])`;
     style.textContent = `
+    :root {
+      --esm-fit-pad: 0px;
+      --esm-fit-font: 0px;
+    }
     [${HIDE_ATTR}],
     [${QUARTER_HIDE_ATTR}],
     [${WEEK_CARD_ATTR}] { display: none !important; }
+    #date-fieldControl { overflow: hidden !important; }
 
     .MuiCard-root,
     .MuiDrawer-paper,
@@ -495,11 +500,11 @@
     [${QUARTER_PANEL_ATTR}] tr.esm-q-total td { border-bottom: none; font-weight: 600; }
 
     .MuiCard-root:has(> [${DAY_GRID_ATTR}]) { margin-top: 0 !important; margin-bottom: 0 !important; }
-    [${DAY_GRID_ATTR}] { margin-top: 0 !important; row-gap: 6px !important; column-gap: 8px !important; }
+    [${DAY_GRID_ATTR}] { margin-top: 0 !important; row-gap: calc(6px + var(--esm-fit-pad) * 0.5) !important; column-gap: 8px !important; }
     [${DAY_GRID_ATTR}] > * { padding-top: 0 !important; }
-    [${SUMMARY_CONTENT_ATTR}] { padding: 2px 4px !important; gap: 4px !important; }
-    [${DAY_CARD_ATTR}] { margin: 2px 0 !important; }
-    [${DAY_CARD_ATTR}] .MuiCardContent-root { padding: 2px 4px !important; }
+    [${SUMMARY_CONTENT_ATTR}] { padding: calc(2px + var(--esm-fit-pad) * 0.25) 4px !important; gap: 4px !important; }
+    [${DAY_CARD_ATTR}] { margin: calc(2px + var(--esm-fit-pad) * 0.25) 0 !important; }
+    [${DAY_CARD_ATTR}] .MuiCardContent-root { padding: calc(2px + var(--esm-fit-pad) * 0.25) 4px !important; }
     [${DAY_CARD_ATTR}] .MuiTableContainer-root { margin: 0 !important; overflow: visible !important; }
     [${DAY_CARD_ATTR}] .MuiTableCell-root,
     [${DAY_CARD_ATTR}] .MuiTableCell-root div {
@@ -510,18 +515,18 @@
     [${DAY_CARD_ATTR}] .MuiTableCell-root > div,
     [${DAY_CARD_ATTR}] .MuiTableCell-root > div > div { padding: 0 !important; margin: 0 !important; }
     [${DAY_CARD_ATTR}] .MuiTableCell-root {
-      padding: 2px 4px !important;
-      font-size: 15px !important;
+      padding: calc(2px + var(--esm-fit-pad)) 4px !important;
+      font-size: calc(15px + var(--esm-fit-font)) !important;
       line-height: 1.25 !important;
     }
-    [${DAY_CARD_ATTR}] .MuiTypography-root { font-size: 15px !important; line-height: 1.3 !important; }
-    [${DAY_CARD_ATTR}] .MuiTableCell-head { padding-top: 1px !important; padding-bottom: 1px !important; }
-    [${DAY_CARD_ATTR}] .MuiTableCell-head .MuiTypography-root { font-size: 13px !important; }
+    [${DAY_CARD_ATTR}] .MuiTypography-root { font-size: calc(15px + var(--esm-fit-font)) !important; line-height: 1.3 !important; }
+    [${DAY_CARD_ATTR}] .MuiTableCell-head { padding-top: calc(1px + var(--esm-fit-pad) * 0.5) !important; padding-bottom: calc(1px + var(--esm-fit-pad) * 0.5) !important; }
+    [${DAY_CARD_ATTR}] .MuiTableCell-head .MuiTypography-root { font-size: calc(13px + var(--esm-fit-font) * 0.6) !important; }
     [${DAY_CARD_ATTR}] thead th[colspan] {
       width: auto !important;
       min-width: 0 !important;
-      padding: 2px 4px !important;
-      font-size: 17px !important;
+      padding: calc(2px + var(--esm-fit-pad) * 0.6) 4px !important;
+      font-size: calc(17px + var(--esm-fit-font) * 0.8) !important;
       line-height: 1.25 !important;
     }
     [${DAY_CARD_ATTR}] th#start,
@@ -1051,6 +1056,100 @@
     panel.append(table);
   }
 
+  // ---------- viewport height fit ----------
+
+  const FIT_MAX_PAD = 12;
+  const FIT_FONT_PER_PAD = 0.3;
+  const FIT_MAX_FONT = 3.5;
+  let fitPad = 0;
+  let fitFont = 0;
+  let fitRaf = 0;
+  let fitRuns = 0;
+
+  function applyFit(pad, font) {
+    fitPad = pad;
+    fitFont = font;
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--esm-fit-pad', `${pad.toFixed(2)}px`);
+    rootStyle.setProperty('--esm-fit-font', `${font.toFixed(2)}px`);
+  }
+
+  function measureFitTarget() {
+    const grid = document.querySelector(`[${DAY_GRID_ATTR}]`);
+    if (!grid || grid.getClientRects().length === 0) return null;
+    const cards = [...grid.querySelectorAll(`[${DAY_CARD_ATTR}]`)].filter(
+      (card) => card.getClientRects().length > 0,
+    );
+    if (!cards.length) return null;
+    const rowsByTop = new Map();
+    for (const card of cards) {
+      const rect = card.getBoundingClientRect();
+      let key = Math.round(rect.top);
+      for (const existing of rowsByTop.keys()) {
+        if (Math.abs(existing - rect.top) <= 2) {
+          key = existing;
+          break;
+        }
+      }
+      const rows = [...card.querySelectorAll('tbody tr')].filter(
+        (tr) => !tr.hasAttribute(HIDE_ATTR) && tr.getClientRects().length > 0,
+      ).length;
+      rowsByTop.set(key, Math.max(rowsByTop.get(key) || 0, rows));
+    }
+    const totalRows = [...rowsByTop.values()].reduce((a, b) => a + b, 0);
+    if (!totalRows) return null;
+    const container = getPageContainer();
+    if (!container) return null;
+    const docEl = document.documentElement;
+    const viewportHeight = docEl.clientHeight;
+    const bottom = container.getBoundingClientRect().bottom + window.scrollY;
+    // Anything below the container (body margins, trailing nodes) still adds to
+    // scroll height; subtract it so we don't create a small scrollbar.
+    const trailing = bottom <= viewportHeight ? Math.max(0, docEl.scrollHeight - viewportHeight) : 0;
+    return { totalRows, free: viewportHeight - bottom - trailing - 3 };
+  }
+
+  function fitDayTables() {
+    fitRuns += 1;
+    if (window.innerWidth < 900) {
+      if (fitPad !== 0 || fitFont !== 0) applyFit(0, 0);
+      fitRuns = 0;
+      return;
+    }
+    const info = measureFitTarget();
+    if (!info) {
+      if (fitPad !== 0 || fitFont !== 0) applyFit(0, 0);
+      fitRuns = 0;
+      return;
+    }
+    const { totalRows, free } = info;
+    // Each effective grid row grows by 2*pad + ~1.3*font (font = 0.3*pad).
+    const perPad = 2 + FIT_FONT_PER_PAD * 1.3;
+    let nextPad = fitPad + free / (totalRows * perPad);
+    nextPad = Math.max(0, Math.min(FIT_MAX_PAD, nextPad));
+    const nextFont = Math.min(FIT_MAX_FONT, nextPad * FIT_FONT_PER_PAD);
+    const changed = Math.abs(nextPad - fitPad) >= 0.05;
+    if (changed) applyFit(nextPad, nextFont);
+    if (changed && Math.abs(free) > 1.5 && fitRuns < 8) {
+      queueFit();
+    } else {
+      fitRuns = 0;
+    }
+  }
+
+  function queueFit() {
+    if (fitRaf) return;
+    fitRaf = requestAnimationFrame(() => {
+      fitRaf = 0;
+      fitDayTables();
+    });
+  }
+
+  function scheduleFit() {
+    fitRuns = 0;
+    queueFit();
+  }
+
   // ---------- refresh loop ----------
 
   function refresh() {
@@ -1065,6 +1164,7 @@
     renderQuarterSelector();
     applyQuarterView();
     renderQuarterPanel();
+    scheduleFit();
   }
 
   let scheduled = false;
@@ -1080,6 +1180,7 @@
   function initDom() {
     document.head.append(createStyle());
     document.addEventListener('click', onDocumentClick, true);
+    window.addEventListener('resize', scheduleFit);
     refresh();
     const root = document.getElementById('root') || document.body;
     new MutationObserver(scheduleRefresh).observe(root, {
