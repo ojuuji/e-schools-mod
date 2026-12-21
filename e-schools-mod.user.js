@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         e-schools.by mod
 // @namespace    https://github.com/ojuuji/e-schools-mod
-// @version      0.3.2
+// @version      0.3.3
 // @description  Fits diary to the viewport and adds quarter marks tab.
 // @author       Mikalai Ananenka
 // @downloadURL  https://esm.ojuuji.com/e-schools-mod.user.js
@@ -129,6 +129,13 @@
   const QUARTER_SELECTOR_ATTR = 'data-esm-quarter-selector';
   const QUARTER_OPTION_ATTR = 'data-esm-quarter-option';
   const QUARTER_OPTION_ACTIVE_ATTR = 'data-esm-quarter-option-active';
+  const TAB_GROUP_ATTR = 'data-esm-tab-group';
+  const TABS_SELECT_ATTR = 'data-esm-tabs-select';
+  const TABS_SELECT_OPTIONS = [
+    ['current', 'Текущие уроки'],
+    ['final', 'Итоговые отметки'],
+    ['quarter', 'Отметки в четверти'],
+  ];
   const STUDENT_HEADER_PREFIX = 'Электронный дневник обучающегося';
   const STUDENT_CLASS_RE = /^Электронный дневник обучающегося\s+(.+?)\s+класса/;
   const APP_BAR_TITLE = 'Электронный дневник';
@@ -469,6 +476,22 @@
       border-color: #4982DD;
       color: #fff;
     }
+    [${TABS_SELECT_ATTR}] {
+      display: none;
+      box-sizing: border-box;
+      font-family: inherit;
+      font-size: 16px;
+      font-weight: 400;
+      line-height: 19.2px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid #B3CCEC;
+      background: #fff;
+      color: #252525;
+      cursor: pointer;
+      min-width: 0;
+      max-width: 100%;
+    }
 
     [${QUARTER_PANEL_ATTR}] {
       margin-top: 4px;
@@ -606,6 +629,18 @@
       text-align: center;
     }
     @media (max-width: 899.95px) {
+      [${TAB_GROUP_ATTR}] {
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+      }
+      [${TAB_GROUP_ATTR}] > .MuiButton-root,
+      [${TAB_GROUP_ATTR}] > [${QUARTER_TAB_ATTR}] {
+        display: none !important;
+      }
+      [${TABS_SELECT_ATTR}] {
+        display: block !important;
+        width: 100%;
+      }
       [${DAY_CARD_ATTR}] th#subject,
       [${DAY_CARD_ATTR}] td[id$="_subject"] {
         width: auto !important;
@@ -777,6 +812,64 @@
     else btn.removeAttribute(QUARTER_ACTIVE_ATTR);
   }
 
+  function findNativeTabButton(label) {
+    return [...document.querySelectorAll('button')].find(
+      (b) =>
+        b.textContent.trim() === label &&
+        !b.hasAttribute(QUARTER_TAB_ATTR) &&
+        !b.closest(`[${QUARTER_SELECTOR_ATTR}]`),
+    ) || null;
+  }
+
+  function onTabsSelectChange(e) {
+    const select = e.target;
+    if (!(select instanceof HTMLSelectElement)) return;
+    const value = select.value;
+    if (value === 'quarter') {
+      const quarterBtn = document.querySelector(`button[${QUARTER_TAB_ATTR}]`);
+      if (quarterBtn) {
+        quarterBtn.click();
+      } else {
+        onQuarterTabClick(e);
+      }
+      refresh();
+      return;
+    }
+    quarterActive = false;
+    refresh();
+    select.value = value;
+    const btn = findNativeTabButton(value === 'final' ? 'Итоговые отметки' : 'Текущие уроки');
+    if (btn) btn.click();
+    setTimeout(refresh, 0);
+  }
+
+  function renderTabsSelect() {
+    const finalBtn = findNativeTabButton('Итоговые отметки');
+    const group = finalBtn && finalBtn.parentElement;
+    if (!group) return;
+    group.setAttribute(TAB_GROUP_ATTR, '');
+    let select = group.querySelector(`:scope > select[${TABS_SELECT_ATTR}]`);
+    if (!select) {
+      select = document.createElement('select');
+      select.setAttribute(TABS_SELECT_ATTR, '');
+      select.setAttribute('aria-label', 'Раздел дневника');
+      for (const [value, label] of TABS_SELECT_OPTIONS) {
+        const opt = document.createElement('option');
+        opt.value = value;
+        opt.textContent = label;
+        select.append(opt);
+      }
+      select.addEventListener('change', onTabsSelectChange);
+      group.insertBefore(select, group.firstChild);
+    }
+    const activeValue = quarterActive
+      ? 'quarter'
+      : finalBtn.classList.contains('MuiButton-containedPrimary')
+        ? 'final'
+        : 'current';
+    if (select.value !== activeValue) select.value = activeValue;
+  }
+
   async function onQuarterTabClick(e) {
     e.preventDefault();
     e.stopPropagation();
@@ -846,6 +939,7 @@
     if (label === 'Текущие уроки' || label === 'Итоговые отметки') {
       quarterActive = false;
       refresh();
+      setTimeout(refresh, 0);
     }
   }
 
@@ -998,6 +1092,7 @@
     updateWeekLabel();
     markSummaryCard();
     ensureQuarterButton();
+    renderTabsSelect();
     renderQuarterSelector();
     applyQuarterView();
     renderQuarterPanel();
@@ -1023,6 +1118,9 @@
       subtree: true,
       characterData: true,
     });
+    const mobileQuery = window.matchMedia('(max-width: 899.95px)');
+    if (mobileQuery.addEventListener) mobileQuery.addEventListener('change', scheduleRefresh);
+    else if (mobileQuery.addListener) mobileQuery.addListener(scheduleRefresh);
   }
 
   if (document.readyState === 'loading') {
