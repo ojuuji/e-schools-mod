@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         e-schools.by mod
 // @namespace    https://github.com/ojuuji/e-schools-mod
-// @version      0.3.9
+// @version      0.3.10
 // @description  Fits diary to the viewport and adds quarter marks tab.
 // @author       Mikalai Ananenka
 // @downloadURL  https://esm.ojuuji.com/e-schools-mod.user.js
@@ -512,7 +512,6 @@
     [${DAY_CARD_ATTR}]:has(> .MuiCardContent-root > [${TEACHER_MESSAGES_ATTR}]) {
       display: flex !important;
       flex-direction: column !important;
-      height: 100% !important;
     }
     [${DAY_CARD_ATTR}] > .MuiCardContent-root:has(> [${TEACHER_MESSAGES_ATTR}]) {
       flex: 1 1 auto !important;
@@ -601,9 +600,7 @@
         margin: 0 !important;
       }
       ${card} > .MuiCardContent-root > .MuiStack-root > * { margin-left: 0 !important; }
-      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > .MuiBox-root,
       [${FINAL_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > .MuiButton-root { order: 1 !important; flex: 0 0 auto !important; }
-      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > .MuiBox-root { display: flex !important; align-items: center !important; gap: 8px !important; }
       ${card} > .MuiCardContent-root > .MuiStack-root > .MuiTypography-bodyLgSemibold {
         order: 2 !important;
         min-width: 0 !important;
@@ -631,6 +628,14 @@
       [${DAY_CARD_ATTR}] td[id$="_subject"] { width: auto !important; }
       [${DAY_CARD_ATTR}] th#mark,
       [${DAY_CARD_ATTR}] td[id$="_mark"] { width: 1% !important; white-space: nowrap; }
+      [${DAY_CARD_ATTR}] td[id$="_subject"] .MuiTypography-root {
+        display: block !important;
+        overflow: visible !important;
+        -webkit-line-clamp: none !important;
+        line-clamp: none !important;
+        -webkit-box-orient: initial !important;
+        text-overflow: clip !important;
+      }
       [${DAY_CARD_ATTR}] td[id$="_subject"] > div { position: relative !important; }
       [${DAY_CARD_ATTR}] td[id$="_subject"]:has(> div > .MuiTypography-bodySm:not(:empty)) > div > .MuiBox-root > .MuiBox-root:first-child { padding-right: 46px !important; }
       [${DAY_CARD_ATTR}] td[id$="_subject"] > div > .MuiTypography-bodySm {
@@ -644,7 +649,9 @@
       }
     }
     @media (max-width: 599.95px) {
-      ${card} .MuiTypography-bodyLgSemibold { font-size: 14px !important; }
+      ${card} .MuiTypography-bodyLgSemibold,
+      [${WEEK_LABEL_ATTR}],
+      [${QUARTER_PANEL_ATTR}] .esm-q-title { display: none !important; }
     }
     `;
     return style;
