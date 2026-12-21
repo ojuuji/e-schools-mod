@@ -3,6 +3,7 @@
 // @namespace    https://github.com/ojuuji/e-schools-mod
 // @version      0.3.1
 // @description  Fits diary to the viewport and adds quarter marks tab.
+// @author       Mikalai Ananenka
 // @downloadURL  https://esm.ojuuji.com/e-schools-mod.user.js
 // @updateURL    https://esm.ojuuji.com/e-schools-mod.meta.js
 // @supportURL   https://github.com/ojuuji/e-schools-mod/issues
