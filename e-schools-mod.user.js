@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         E-Schools Mod
+// @name         e-schools.by mod
 // @namespace    e-schools-mod
-// @version      0.3.0
+// @version      0.3.1
 // @description  Fits diary to the viewport and adds quarter marks tab.
 // @match        https://diary.e-schools.by/*
 // @grant        none
@@ -10,6 +10,33 @@
 
 (() => {
   'use strict';
+
+  // ---------- default collapsed sidebar (must run before the app store hydrates) ----------
+
+  const DIARY_STORE_KEY = 'e-school-app-diary';
+  const NAV_DEFAULT_MARK_KEY = 'e-school-mod-nav-default-applied';
+
+  function applyDefaultCollapsedSidebar() {
+    try {
+      const storage = window.localStorage;
+      if (storage.getItem(NAV_DEFAULT_MARK_KEY)) return;
+      let data = null;
+      try {
+        data = JSON.parse(storage.getItem(DIARY_STORE_KEY) || 'null');
+      } catch {
+        data = null;
+      }
+      if (data && typeof data === 'object' && data.state && typeof data.state === 'object') {
+        data.state.navCollapsed = true;
+      } else {
+        data = { state: { navCollapsed: true }, version: 0 };
+      }
+      storage.setItem(DIARY_STORE_KEY, JSON.stringify(data));
+      storage.setItem(NAV_DEFAULT_MARK_KEY, '1');
+    } catch {}
+  }
+
+  applyDefaultCollapsedSidebar();
 
   // ---------- network capture (must be installed at document-start) ----------
 
