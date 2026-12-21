@@ -1,8 +1,12 @@
 // ==UserScript==
 // @name         e-schools.by mod
-// @namespace    e-schools-mod
+// @namespace    https://github.com/ojuuji/e-schools-mod
 // @version      0.3.1
 // @description  Fits diary to the viewport and adds quarter marks tab.
+// @downloadURL  https://esm.ojuuji.com/e-schools-mod.user.js
+// @updateURL    https://esm.ojuuji.com/e-schools-mod.meta.js
+// @supportURL   https://github.com/ojuuji/e-schools-mod/issues
+// @homepageURL  https://esm.ojuuji.com
 // @match        https://diary.e-schools.by/*
 // @grant        none
 // @run-at       document-start

@@ -1,0 +1,44 @@
+name: Deploy userscript
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Assemble Pages artifact
+        run: |
+          set -e
+          mkdir -p _site
+          cp e-schools-mod.user.js index.html _site/
+          sed -n '\|^// ==UserScript==|,\|^// ==/UserScript==|p' e-schools-mod.user.js > _site/e-schools-mod.meta.js
+          ls -la _site
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
