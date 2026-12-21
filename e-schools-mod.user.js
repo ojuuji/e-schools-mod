@@ -1,8 +1,7 @@
 // ==UserScript==
 // @name         e-schools.by mod
 // @namespace    https://github.com/ojuuji/e-schools-mod
-// @version      0.3.10
-// @description  Fits diary to the viewport and adds quarter marks tab.
+// @version      0.3.11
 // @author       Mikalai Ananenka
 // @downloadURL  https://esm.ojuuji.com/e-schools-mod.user.js
 // @updateURL    https://esm.ojuuji.com/e-schools-mod.meta.js
@@ -456,10 +455,10 @@
     [${QUARTER_SELECTOR_ATTR}] select {
       box-sizing: border-box;
       font-family: inherit;
-      font-size: 14px;
+      font-size: 16px;
       font-weight: 400;
-      line-height: 1.2;
-      padding: 6px 12px;
+      line-height: 19.2px;
+      padding: 8px 20px;
       border-radius: 8px;
       border: 1px solid #B3CCEC;
       background: #fff;
@@ -477,28 +476,60 @@
       color: #252525;
       overflow-x: auto;
     }
-    [${QUARTER_PANEL_ATTR}] .esm-q-title {
-      font-size: 18px;
-      font-weight: 600;
-      line-height: 1.25;
-      margin-bottom: 4px;
-    }
     [${QUARTER_PANEL_ATTR}] .esm-q-state { padding: 8px 2px; color: #5E5E5E; font-size: 14px; }
-    [${QUARTER_PANEL_ATTR}] table { width: 100%; border-collapse: collapse; font-size: 15px; }
+    [${QUARTER_PANEL_ATTR}] table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      background: #fff;
+      font-size: 15px;
+      color: #252525;
+    }
     [${QUARTER_PANEL_ATTR}] th,
     [${QUARTER_PANEL_ATTR}] td {
-      padding: 4px 6px;
-      border-bottom: 1px solid #DCE5F1;
+      padding: 2px 6px;
+      border-left: 1px solid #B3CCEC;
+      border-bottom: 1px solid #B3CCEC;
+      background: #fff;
       text-align: left;
       vertical-align: top;
       line-height: 1.3;
+      word-break: break-word;
     }
-    [${QUARTER_PANEL_ATTR}] th { font-size: 13px; font-weight: 600; color: #5E5E5E; }
+    [${QUARTER_PANEL_ATTR}] th:last-child,
+    [${QUARTER_PANEL_ATTR}] td:last-child { border-right: 1px solid #B3CCEC; }
+    [${QUARTER_PANEL_ATTR}] thead th {
+      border-top: 1px solid #B3CCEC;
+      background: #DCE5F1;
+      padding: 4px 6px;
+      font-size: 15px;
+      font-weight: 600;
+      color: #252525;
+    }
+    [${QUARTER_PANEL_ATTR}] thead tr:first-child th:first-child { border-top-left-radius: 8px; }
+    [${QUARTER_PANEL_ATTR}] thead tr:first-child th:last-child { border-top-right-radius: 8px; }
+    [${QUARTER_PANEL_ATTR}] tbody tr:last-child td:first-child { border-bottom-left-radius: 8px; }
+    [${QUARTER_PANEL_ATTR}] tbody tr:last-child td:last-child { border-bottom-right-radius: 8px; }
     [${QUARTER_PANEL_ATTR}] th.esm-q-num,
     [${QUARTER_PANEL_ATTR}] td.esm-q-num { width: 32px; text-align: center; }
     [${QUARTER_PANEL_ATTR}] th.esm-q-avg,
-    [${QUARTER_PANEL_ATTR}] td.esm-q-avg { width: 110px; text-align: center; font-weight: 600; white-space: nowrap; }
-    [${QUARTER_PANEL_ATTR}] tr.esm-q-total td { border-bottom: none; font-weight: 600; }
+    [${QUARTER_PANEL_ATTR}] td.esm-q-avg { width: 1%; text-align: center; font-weight: 600; white-space: nowrap; }
+    [${QUARTER_PANEL_ATTR}] tr.esm-q-total td {
+      background: #DCE5F1;
+      padding: 4px 6px;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    @media (min-width: 900px) {
+      [${QUARTER_PANEL_ATTR}] { padding: 12px 14px; }
+      [${QUARTER_PANEL_ATTR}] table { font-size: 16px; }
+      [${QUARTER_PANEL_ATTR}] th,
+      [${QUARTER_PANEL_ATTR}] td { padding: 7px 12px; line-height: 1.4; }
+      [${QUARTER_PANEL_ATTR}] thead th { padding: 9px 12px; font-size: 16px; }
+      [${QUARTER_PANEL_ATTR}] th.esm-q-num,
+      [${QUARTER_PANEL_ATTR}] td.esm-q-num { width: 44px; }
+      [${QUARTER_PANEL_ATTR}] tr.esm-q-total td { padding: 9px 12px; font-size: 16px; }
+    }
 
     .MuiCard-root:has(> [${DAY_GRID_ATTR}]) { margin-top: 0 !important; margin-bottom: 0 !important; }
     [${DAY_GRID_ATTR}] { margin-top: 0 !important; row-gap: calc(6px + var(--esm-fit-pad) * 0.5) !important; column-gap: 8px !important; }
@@ -624,6 +655,7 @@
       [${TABS_SELECT_ATTR}] { display: block !important; width: auto !important; max-width: 100% !important; }
       [${QUARTER_SELECTOR_ATTR}] button { display: none !important; }
       [${QUARTER_SELECTOR_ATTR}] select { display: block !important; max-width: 100% !important; }
+      [${QUARTER_PANEL_ATTR}] { padding: 0 !important; }
       [${DAY_CARD_ATTR}] th#subject,
       [${DAY_CARD_ATTR}] td[id$="_subject"] { width: auto !important; }
       [${DAY_CARD_ATTR}] th#mark,
@@ -650,8 +682,7 @@
     }
     @media (max-width: 599.95px) {
       ${card} .MuiTypography-bodyLgSemibold,
-      [${WEEK_LABEL_ATTR}],
-      [${QUARTER_PANEL_ATTR}] .esm-q-title { display: none !important; }
+      [${WEEK_LABEL_ATTR}] { display: none !important; }
     }
     `;
     return style;
@@ -1059,12 +1090,6 @@
     panel.__esmSig = signature;
     panel.textContent = '';
 
-    const title = document.createElement('div');
-    title.className = 'esm-q-title';
-    const quarterLabel = getQuarterLabel(quarterState.quarter || getSelectedQuarter());
-    title.textContent = quarterLabel ? `Отметки за ${quarterLabel}` : 'Отметки в четверти';
-    panel.append(title);
-
     if (quarterState.status === 'error') {
       panel.append(makeStateBlock(`Не удалось загрузить отметки: ${quarterState.error || 'ошибка'}`));
       return;
@@ -1093,7 +1118,7 @@
       makeCell('th', 'esm-q-num', '№'),
       makeCell('th', '', 'Предмет'),
       makeCell('th', '', 'Отметки'),
-      makeCell('th', 'esm-q-avg', 'Средний балл'),
+      makeCell('th', 'esm-q-avg', 'Ср. балл'),
     );
     thead.append(headRow);
 
