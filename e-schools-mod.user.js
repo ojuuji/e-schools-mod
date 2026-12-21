@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         e-schools.by mod
 // @namespace    https://github.com/ojuuji/e-schools-mod
-// @version      0.3.3
+// @version      0.3.4
 // @description  Fits diary to the viewport and adds quarter marks tab.
 // @author       Mikalai Ananenka
 // @downloadURL  https://esm.ojuuji.com/e-schools-mod.user.js
@@ -118,6 +118,8 @@
 
   const HIDE_ATTR = 'data-esm-hidden';
   const WEEK_LABEL_ATTR = 'data-esm-week-label';
+  const WEEK_CARD_ATTR = 'data-esm-week-card';
+  const FINAL_CARD_ATTR = 'data-esm-final-card';
   const WEEK_CONTROLS_ATTR = 'data-esm-week-controls';
   const DAY_CARD_ATTR = 'data-esm-day-card';
   const SUMMARY_CONTENT_ATTR = 'data-esm-summary-content';
@@ -353,6 +355,7 @@
     style.textContent = `
     [${HIDE_ATTR}],
     [${QUARTER_HIDE_ATTR}] { display: none !important; }
+    [${WEEK_CARD_ATTR}] { display: none !important; }
 
     .MuiCard-root,
     .MuiDrawer-paper {
@@ -629,8 +632,98 @@
       text-align: center;
     }
     @media (max-width: 899.95px) {
+      div.MuiBox-root:has(> header.MuiAppBar-root) {
+        margin-top: 53px !important;
+      }
+      header.MuiAppBar-root + .MuiContainer-root {
+        padding-left: 0 !important;
+        display: grid !important;
+        grid-template-columns: auto minmax(0, 1fr) !important;
+        column-gap: 8px !important;
+        row-gap: 4px !important;
+        align-items: center !important;
+      }
+      header.MuiAppBar-root + .MuiContainer-root > * {
+        grid-column: 1 / -1 !important;
+      }
+      #date-fieldControl {
+        position: absolute !important;
+        margin: 0 !important;
+      }
+      header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root {
+        grid-column: 1 !important;
+        grid-row: 1 !important;
+        padding-left: 4px !important;
+        flex-wrap: wrap !important;
+        align-items: center !important;
+        gap: 8px !important;
+        min-width: 0 !important;
+      }
+      header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root[${QUARTER_ACTIVE_ATTR}] {
+        grid-column: 1 / -1 !important;
+      }
+      header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root > * {
+        margin-left: 0 !important;
+      }
+      header.MuiAppBar-root + .MuiContainer-root > .MuiStack-root > .MuiBox-root:has(> [${TAB_GROUP_ATTR}]) {
+        flex: 0 1 auto !important;
+        min-width: 0 !important;
+      }
+      [${WEEK_CARD_ATTR}]:not([${QUARTER_HIDE_ATTR}]),
+      [${FINAL_CARD_ATTR}]:not([${QUARTER_HIDE_ATTR}]) {
+        display: contents !important;
+      }
+      [${WEEK_CARD_ATTR}] > .MuiCardContent-root,
+      [${FINAL_CARD_ATTR}] > .MuiCardContent-root {
+        display: contents !important;
+      }
+      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root,
+      [${FINAL_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root {
+        grid-column: 2 !important;
+        grid-row: 1 !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+        gap: 8px !important;
+        min-width: 0 !important;
+        margin: 0 !important;
+      }
+      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > *,
+      [${FINAL_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > * {
+        margin-left: 0 !important;
+      }
+      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > .MuiBox-root,
+      [${FINAL_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > .MuiButton-root {
+        order: 1 !important;
+        flex: 0 0 auto !important;
+      }
+      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > .MuiBox-root {
+        display: flex !important;
+        align-items: center !important;
+        gap: 8px !important;
+      }
+      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > .MuiTypography-bodyLgSemibold,
+      [${FINAL_CARD_ATTR}] > .MuiCardContent-root > .MuiStack-root > .MuiTypography-bodyLgSemibold {
+        order: 2 !important;
+        min-width: 0 !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+      }
+      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > :not(.MuiStack-root),
+      [${FINAL_CARD_ATTR}] > .MuiCardContent-root > :not(.MuiStack-root) {
+        grid-column: 1 / -1 !important;
+        order: 999 !important;
+        width: 100% !important;
+        margin: 0 !important;
+      }
+      [${WEEK_CARD_ATTR}] > .MuiCardContent-root > :not(.MuiStack-root) .MuiButton-root,
+      [${FINAL_CARD_ATTR}] > .MuiCardContent-root > :not(.MuiStack-root) .MuiButton-root {
+        width: 100% !important;
+        margin-top: 0 !important;
+      }
       [${TAB_GROUP_ATTR}] {
-        flex: 1 1 auto !important;
+        flex: 0 1 auto !important;
         min-width: 0 !important;
       }
       [${TAB_GROUP_ATTR}] > .MuiButton-root,
@@ -639,7 +732,8 @@
       }
       [${TABS_SELECT_ATTR}] {
         display: block !important;
-        width: 100%;
+        width: auto !important;
+        max-width: 100% !important;
       }
       [${DAY_CARD_ATTR}] th#subject,
       [${DAY_CARD_ATTR}] td[id$="_subject"] {
@@ -664,6 +758,12 @@
         line-height: 1.3 !important;
         font-size: 15px !important;
         white-space: nowrap;
+      }
+    }
+    @media (max-width: 599.95px) {
+      [${WEEK_CARD_ATTR}] .MuiTypography-bodyLgSemibold,
+      [${FINAL_CARD_ATTR}] .MuiTypography-bodyLgSemibold {
+        font-size: 14px !important;
       }
     }
     `;
@@ -754,7 +854,7 @@
       removeAll();
       return;
     }
-    weekCard.setAttribute(HIDE_ATTR, '');
+    weekCard.setAttribute(WEEK_CARD_ATTR, '');
 
     const stack = container.querySelector(':scope > .MuiStack-root');
     const buttonGroups = stack
@@ -787,6 +887,29 @@
       if (!p.textContent.trim().startsWith('Количество пропущенных уроков')) continue;
       const content = p.closest('.MuiCardContent-root');
       if (content) content.setAttribute(SUMMARY_CONTENT_ATTR, '');
+    }
+  }
+
+  function markFinalMarksCard() {
+    const cards = new Set();
+    for (const el of document.querySelectorAll('.MuiTypography-bodyLgSemibold')) {
+      if (!el.textContent.trim().startsWith('Отметки за')) continue;
+      const card = el.closest('.MuiCard-root');
+      if (card) cards.add(card);
+    }
+    for (const el of document.querySelectorAll(`[${FINAL_CARD_ATTR}]`)) {
+      if (!cards.has(el)) el.removeAttribute(FINAL_CARD_ATTR);
+    }
+    for (const card of cards) {
+      card.setAttribute(FINAL_CARD_ATTR, '');
+      const tableCard = card.nextElementSibling;
+      if (
+        tableCard &&
+        tableCard.classList.contains('MuiCard-root') &&
+        tableCard.querySelector('table.MuiTable-root')
+      ) {
+        tableCard.setAttribute(DAY_CARD_ATTR, '');
+      }
     }
   }
 
@@ -1091,6 +1214,7 @@
     markDayTables();
     updateWeekLabel();
     markSummaryCard();
+    markFinalMarksCard();
     ensureQuarterButton();
     renderTabsSelect();
     renderQuarterSelector();
